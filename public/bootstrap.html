@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Streaming Frontend</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 20px; }
+        .container { max-width: 600px; margin: 0 auto; }
+        h1 { color: #333; margin-bottom: 20px; }
+        .btn { 
+            padding: 12px 24px; 
+            font-size: 16px; 
+            background: #007bff; 
+            color: white; 
+            border: none; 
+            border-radius: 4px; 
+            cursor: pointer;
+        }
+        .btn:hover { background: #0056b3; }
+        #app { min-height: 100vh; }
+    </style>
+</head>
+<body>
+    <div id="app"></div>
+    <script>
+        // WebSocket Client
+        class WSClient {
+            constructor(url) {
+                this.ws = new WebSocket(url);
+                this.handlers = {};
+                this.connected = false;
+                
+                this.ws.onopen = () => {
+                    console.log('WebSocket connected');
+                    this.connected = true;
+                };
+                this.ws.onclose = () => console.log('WebSocket disconnected');
+                this.ws.onerror = (e) => console.error('WebSocket error:', e);
+                
+                this.ws.onmessage = (event) => {
+                    try {
+                        const msg = JSON.parse(event.data);
+                        if (this.handlers[msg.type]) {
+                            this.handlers[msg.type](msg.payload);
+                        }
+                    } catch (e) {
+                        console.error('Parse error:', e);
+                    }
+                };
+            }
+            
+            on(type, handler) {
+                this.handlers[type] = handler;
+            }
+            
+            send(type, payload) {
+                if (this.ws.readyState === WebSocket.OPEN) {
+                    this.ws.send(JSON.stringify({ type, payload }));
+                } else {
+                    console.warn('WebSocket not ready, queueing message');
+                    this.ws.addEventListener('open', () => {
+                        this.ws.send(JSON.stringify({ type, payload }));
+                    });
+                }
+            }
+        }
+        
+        // Component Renderer
+        class ComponentRenderer {
+            render(component) {
+                const el = document.createElement(component.tag);
+                el.id = component.id;
+                
+                if (component.classes) {
+                    el.className = component.classes.join(' ');
+                }
+                
+                if (component.style) {
+                    el.style = component.style;
+                }
+                
+                if (component.textContent) {
+                    el.textContent = component.textContent;
+                }
+                
+                if (component.innerHTML) {
+                    el.innerHTML = component.innerHTML;
+                }
+                
+                if (component.attributes) {
+                    for (const [key, value] of Object.entries(component.attributes)) {
+                        el.setAttribute(key, value);
+                    }
+                }
+                
+                // Find parent
+                const parent = component.parentId ? document.getElementById(component.parentId) : document.getElementById('app');
+                if (parent) {
+                    parent.appendChild(el);
+                }
+            }
+            
+            update(id, updates) {
+                const el = document.getElementById(id);
+                if (!el) return;
+                
+                if (updates.textContent !== undefined) {
+                    el.textContent = updates.textContent;
+                }
+                if (updates.innerHTML !== undefined) {
+                    el.innerHTML = updates.innerHTML;
+                }
+                if (updates.classes !== undefined) {
+                    el.className = updates.classes.join(' ');
+                }
+                if (updates.style !== undefined) {
+                    el.style = updates.style;
+                }
+                if (updates.value !== undefined) {
+                    el.value = updates.value;
+                }
+            }
+            
+            remove(id) {
+                const el = document.getElementById(id);
+                if (el) el.remove();
+            }
+            
+            clear() {
+                document.getElementById('app').innerHTML = '';
+            }
+        }
+        
+        // Get demo type from URL parameter
+        function getDemoType() {
+            const params = new URLSearchParams(window.location.search);
+            return params.get('demo') || 'counter';
+        }
+        
+        // Initialize
+        const renderer = new ComponentRenderer();
+        // WebSocket server runs on port 8089, static files on different port (e.g. Bun on 3000)
+        const wsPort = 8089;
+        const client = new WSClient(`ws://${location.hostname}:${wsPort}`);
+        
+        // Handle messages
+        client.on('HELLO', (payload) => {
+            console.log('Session:', payload.sessionId);
+            
+            // Clear any existing UI
+            renderer.clear();
+            
+            // Send SELECT_DEMO with demo type from URL
+            const demoType = getDemoType();
+            client.send('SELECT_DEMO', { demoType });
+        });
+        
+        client.on('LOAD_COMPONENT', (payload) => {
+            renderer.render(payload);
+        });
+        
+        client.on('UPDATE_COMPONENT', (payload) => {
+            renderer.update(payload.id, payload.updates);
+        });
+        
+        client.on('REMOVE_COMPONENT', (payload) => {
+            renderer.remove(payload.id);
+        });
+        
+        // Event listeners - Click
+        document.addEventListener('click', (e) => {
+            if (e.target.id) {
+                client.send('USER_ACTION', {
+                    componentId: e.target.id,
+                    action: 'click',
+                    data: {}
+                });
+            }
+        });
+        
+        // Event listeners - Input (for echo demo)
+        document.addEventListener('input', (e) => {
+            if (e.target.id) {
+                client.send('USER_ACTION', {
+                    componentId: e.target.id,
+                    action: 'input',
+                    data: { value: e.target.value }
+                });
+            }
+        });
+    </script>
+</body>
+</html>
