@@ -25,7 +25,7 @@
 <body>
     <div id="app"></div>
     <script>
-        // WebSocket Client
+        // Minimal WebSocket client - handles JSON message routing
         class WSClient {
             constructor(url) {
                 this.ws = new WebSocket(url);
@@ -59,7 +59,7 @@
                 if (this.ws.readyState === WebSocket.OPEN) {
                     this.ws.send(JSON.stringify({ type, payload }));
                 } else {
-                    console.warn('WebSocket not ready, queueing message');
+                    // Queue message until connection is ready
                     this.ws.addEventListener('open', () => {
                         this.ws.send(JSON.stringify({ type, payload }));
                     });
@@ -67,7 +67,7 @@
             }
         }
         
-        // Component Renderer
+        // Server-driven component renderer - no client-side logic
         class ComponentRenderer {
             render(component) {
                 const el = document.createElement(component.tag);
@@ -95,7 +95,6 @@
                     }
                 }
                 
-                // Find parent
                 const parent = component.parentId ? document.getElementById(component.parentId) : document.getElementById('app');
                 if (parent) {
                     parent.appendChild(el);
@@ -133,26 +132,19 @@
             }
         }
         
-        // Get demo type from URL parameter
         function getDemoType() {
             const params = new URLSearchParams(window.location.search);
             return params.get('demo') || 'counter';
         }
         
-        // Initialize
         const renderer = new ComponentRenderer();
-        // WebSocket server runs on port 8089, static files on different port (e.g. Bun on 3000)
+        // WebSocket port must match server config
         const wsPort = 8089;
         const client = new WSClient(`ws://${location.hostname}:${wsPort}`);
         
-        // Handle messages
         client.on('HELLO', (payload) => {
             console.log('Session:', payload.sessionId);
-            
-            // Clear any existing UI
             renderer.clear();
-            
-            // Send SELECT_DEMO with demo type from URL
             const demoType = getDemoType();
             client.send('SELECT_DEMO', { demoType });
         });
@@ -169,7 +161,7 @@
             renderer.remove(payload.id);
         });
         
-        // Event listeners - Click
+        // Event delegation - all clicks bubble to document
         document.addEventListener('click', (e) => {
             if (e.target.id) {
                 client.send('USER_ACTION', {
@@ -180,7 +172,7 @@
             }
         });
         
-        // Event listeners - Input (for echo demo)
+        // Input events for real-time updates
         document.addEventListener('input', (e) => {
             if (e.target.id) {
                 client.send('USER_ACTION', {

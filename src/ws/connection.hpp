@@ -12,18 +12,18 @@
 namespace streaming {
 namespace ws {
 
-// Forward declaration
 class server;
 
-// Stan połączenia WebSocket
+// Connection lifecycle per RFC 6455 - states mirror WebSocket protocol phases
 enum class connection_state {
-    connecting,
-    open,
-    closing,
-    closed
+    connecting,  // TCP established, awaiting HTTP upgrade
+    open,        // Handshake complete, ready for frames
+    closing,     // Close frame sent/received, awaiting confirmation
+    closed       // Connection terminated
 };
 
-// Pojedyncze połączenie WebSocket
+// Manages a single WebSocket connection lifetime
+// Uses shared_from_this for async operation safety
 class connection : public std::enable_shared_from_this<connection> {
 public:
     using message_handler = std::function<void(std::shared_ptr<connection>, const std::string&)>;
@@ -32,66 +32,62 @@ public:
     connection(asio::ip::tcp::socket socket, server& parent);
     ~connection();
     
-    // Rozpocznij obsługę połączenia
+    // Entry point - begins handshake sequence
     void start();
     
-    // Wyślij wiadomość tekstową
+    // Queue text message for async delivery
     void send(const std::string& message);
     
-    // Zamknij połączenie
+    // Initiate close handshake per RFC 6455 section 5.5.1
     void close(uint16_t code = 1000, const std::string& reason = "");
     
-    // Getters
     const std::string& id() const { return id_; }
     connection_state state() const { return state_; }
     
-    // Setters dla handlerów
+    // Handler registration - allows external logic to process messages
     void set_message_handler(message_handler handler) { message_handler_ = handler; }
     void set_close_handler(close_handler handler) { close_handler_ = handler; }
     
 private:
-    // Handshake WebSocket
+    // HTTP upgrade handshake per RFC 6455 section 4
     void do_handshake();
     bool perform_handshake(const std::string& request_data);
     
-    // Odczyt danych
+    // Async read loop - continuously receives frames
     void do_read();
     void handle_read(std::error_code ec, size_t bytes_transferred);
     
-    // Obsługa ramki
+    // Frame dispatch based on opcode
     void handle_frame(const frame& f);
     
-    // Zapis danych
+    // Async write with queue for backpressure
     void do_write(const std::vector<uint8_t>& data);
     
-    // Wysłanie ramki
+    // Frame serialization and send
     void send_frame(const frame& f);
     
-    // Generowanie ID sesji
+    // Random session ID for debugging and session tracking
     static std::string generate_session_id();
     
-    // Składowe
     asio::ip::tcp::socket socket_;
     server& server_;
     std::string id_;
     connection_state state_ = connection_state::connecting;
     
-    // Buffers
+    // Separate buffers for partial reads and frame assembly
     std::vector<uint8_t> read_buffer_;
     std::vector<uint8_t> frame_buffer_;
     
-    // Handlers
     message_handler message_handler_;
     close_handler close_handler_;
     
-    // Per-message deflate (permessage-deflate) compression
-    z_stream inflate_stream_;          // Per-connection decompression context
-    bool compression_enabled_ = false; // True if permessage-deflate was negotiated
+    // Per-message deflate extension (RFC 7692) - reduces bandwidth for text messages
+    z_stream inflate_stream_;          // Decompression context per connection
+    bool compression_enabled_ = false; // Negotiated during handshake
     
-    // Compression methods
-    void init_compression();           // Initialize zlib inflate context
-    void cleanup_compression();        // Cleanup zlib resources
-    std::vector<uint8_t> decompress_frame(const uint8_t* data, size_t len);  // Decompress a frame
+    void init_compression();           // Setup zlib inflate
+    void cleanup_compression();        // Free zlib resources
+    std::vector<uint8_t> decompress_frame(const uint8_t* data, size_t len);
 };
 
 } // namespace ws

@@ -14,7 +14,6 @@
 namespace streaming {
 namespace ws {
 
-// Helper functions for WebSocket handshake (previously in http module)
 namespace {
 
 std::string to_lower(const std::string& str) {
@@ -41,6 +40,7 @@ std::string base64_encode(const unsigned char* data, size_t len) {
     return result;
 }
 
+// WebSocket handshake uses SHA1 + Base64 per RFC 6455 section 4.2.2
 std::string compute_websocket_accept(const std::string& key) {
     const std::string magic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     std::string combined = key + magic;
@@ -65,7 +65,6 @@ std::optional<simple_request> parse_handshake_request(const std::string& raw_dat
     size_t line_end = raw_data.find("\r\n");
     if (line_end == std::string::npos) return std::nullopt;
     
-    // Parse request line
     std::string request_line = raw_data.substr(0, line_end);
     pos = line_end + 2;
     
@@ -78,7 +77,6 @@ std::optional<simple_request> parse_handshake_request(const std::string& raw_dat
     req.path = request_line.substr(space1 + 1, space2 - space1 - 1);
     req.version = request_line.substr(space2 + 1);
     
-    // Parse headers
     while (pos < raw_data.length()) {
         line_end = raw_data.find("\r\n", pos);
         if (line_end == std::string::npos) break;
@@ -93,7 +91,6 @@ std::optional<simple_request> parse_handshake_request(const std::string& raw_dat
             std::string name = to_lower(line.substr(0, colon));
             std::string value = line.substr(colon + 1);
             
-            // Trim leading whitespace from value
             size_t value_start = value.find_first_not_of(" \t");
             if (value_start != std::string::npos) {
                 value = value.substr(value_start);
@@ -113,10 +110,7 @@ std::string create_handshake_response(const std::string& accept_key, bool enable
     oss << "Connection: Upgrade\r\n";
     oss << "Sec-WebSocket-Accept: " << accept_key << "\r\n";
     if (enable_compression) {
-        // CRITICAL: Add client_no_context_takeover to prevent context takeover
-        // Without this, browser reuses compression state between messages,
-        // but our server uses inflateReset() which clears state.
-        // This mismatch causes "invalid distance too far back" errors.
+        // client_no_context_takeout prevents compression state mismatch
         oss << "Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover\r\n";
         std::cout << "[DEBUG] *** HANDSHAKE RESPONSE: permessage-deflate; client_no_context_takeover ***" << std::endl;
     }
@@ -179,7 +173,7 @@ void connection::do_handshake() {
             if (perform_handshake(request_data)) {
                 state_ = connection_state::open;
                 
-                // Notify server that handshake is complete - NOW connection is ready
+                // Notify server after handshake completes - connection is now ready
                 server_.on_handshake_complete(self);
                 
                 do_read();
@@ -193,25 +187,21 @@ bool connection::perform_handshake(const std::string& request_data) {
     std::cout << "[DEBUG] === HANDSHAKE REQUEST ===" << std::endl;
     std::cout << "[DEBUG] Raw request:\n" << request_data << std::endl;
     
-    // Parse HTTP request
     auto req = parse_handshake_request(request_data);
     if (!req) {
         std::cout << "[DEBUG] FAILED to parse handshake request!" << std::endl;
         return false;
     }
     
-    // Log all headers
     std::cout << "[DEBUG] Parsed headers:" << std::endl;
     for (const auto& h : req->headers) {
         std::cout << "[DEBUG]   " << h.first << ": " << h.second << std::endl;
     }
     
-    // Check for WebSocket upgrade
     auto upgrade_it = req->headers.find("upgrade");
     auto connection_it = req->headers.find("connection");
     auto ws_key_it = req->headers.find("sec-websocket-key");
     
-    // Check for Sec-WebSocket-Extensions header (compression)
     bool enable_compression = false;
     auto ws_extensions_it = req->headers.find("sec-websocket-extensions");
     if (ws_extensions_it != req->headers.end()) {
@@ -230,21 +220,17 @@ bool connection::perform_handshake(const std::string& request_data) {
         return false;
     }
     
-    // Verify upgrade header
     std::string upgrade = to_lower(upgrade_it->second);
     
     if (upgrade != "websocket") {
         return false;
     }
     
-    // Generate accept key
     std::string accept_key = compute_websocket_accept(ws_key_it->second);
     
-    // Send handshake response
     std::string response = create_handshake_response(accept_key, enable_compression);
     asio::write(socket_, asio::buffer(response));
     
-    // Initialize compression if negotiated
     if (enable_compression) {
         init_compression();
     }
@@ -274,30 +260,24 @@ void connection::handle_read(std::error_code ec, size_t bytes_transferred) {
         return;
     }
     
-    // Append data to frame buffer
     frame_buffer_.insert(frame_buffer_.end(), 
                          read_buffer_.begin(), 
                          read_buffer_.begin() + bytes_transferred);
     
-    // Try to parse frame
     while (!frame_buffer_.empty()) {
         auto f = frame_parser::parse(frame_buffer_.data(), frame_buffer_.size());
         
         if (!f) {
-            // Need more data
             break;
         }
         
-        // Remove parsed data from buffer
-        // Note: Client->Server frames are always masked (RFC 6455)
+        // Note: masked parameter is critical for correct buffer consumption
         size_t consumed = frame_parser::frame_size(f->payload_len, f->mask);
         frame_buffer_.erase(frame_buffer_.begin(), frame_buffer_.begin() + consumed);
         
-        // Handle frame
         handle_frame(*f);
     }
     
-    // Continue reading
     if (state_ == connection_state::open) {
         do_read();
     }
@@ -311,7 +291,6 @@ void connection::handle_frame(const frame& f) {
     
     switch (f.op) {
         case opcode::text: {
-            // Handle compression if RSV1 is set
             std::vector<uint8_t> payload = f.payload;
             if (f.rsv1 && f.payload_len > 0) {
                 payload = decompress_frame(f.payload.data(), f.payload.size());
@@ -383,8 +362,7 @@ void connection::init_compression() {
     inflate_stream_.zfree = Z_NULL;
     inflate_stream_.opaque = Z_NULL;
     
-    // -15 = raw deflate (no zlib/gzip header)
-    // This is required for WebSocket permessage-deflate
+    // -15 = raw deflate without zlib/gzip header (WebSocket permessage-deflate requirement)
     int ret = inflateInit2(&inflate_stream_, -15);
     if (ret != Z_OK) {
         std::cout << "[DEBUG] inflateInit2 failed: " << ret << std::endl;
@@ -413,14 +391,12 @@ std::vector<uint8_t> connection::decompress_frame(const uint8_t* data, size_t le
     std::cout << "[DEBUG] ========== DECOMPRESSING FRAME ==========" << std::endl;
     std::cout << "[DEBUG] Compressed payload size: " << len << std::endl;
     
-    // DEBUG: Log entire payload in hex
     std::cout << "[DEBUG] Compressed payload (hex): ";
     for (size_t i = 0; i < len && i < 100; ++i) {
         printf("%02X ", data[i]);
     }
     std::cout << std::endl;
     
-    // DEBUG: Log last 4 bytes to verify if 0x00 0x00 0xFF 0xFF suffix exists
     if (len >= 4) {
         std::cout << "[DEBUG] Last 4 bytes: "
                   << std::hex << (int)data[len-4] << " "
@@ -428,20 +404,15 @@ std::vector<uint8_t> connection::decompress_frame(const uint8_t* data, size_t le
                   << (int)data[len-2] << " "
                   << (int)data[len-1] << std::dec << std::endl;
         
-        // Check for deflate terminator
         if (data[len-4] == 0x00 && data[len-3] == 0x00 &&
             data[len-2] == 0xFF && data[len-1] == 0xFF) {
             std::cout << "[DEBUG] ✓ Suffix 0x00 0x00 0xFF 0xFF FOUND (deflate terminator)" << std::endl;
         } else {
             std::cout << "[DEBUG] ✗ Suffix 0x00 0x00 0xFF 0xFF NOT FOUND!" << std::endl;
-            std::cout << "[DEBUG] This may indicate the browser is NOT using context takeover" << std::endl;
         }
     }
     
-    // CRITICAL FIX: Reset inflate state before each new message
-    // Without this, the zlib context retains state from previous messages,
-    // causing "invalid distance too far back" and "invalid stored block lengths" errors.
-    // This effectively disables context takeover, but ensures reliable decompression.
+    // inflateReset clears state between messages - prevents "invalid distance too far back" errors
     std::cout << "[DEBUG] Calling inflateReset()..." << std::endl;
     int reset_ret = inflateReset(&inflate_stream_);
     std::cout << "[DEBUG] inflateReset() returned: " << reset_ret << std::endl;
@@ -461,7 +432,6 @@ std::vector<uint8_t> connection::decompress_frame(const uint8_t* data, size_t le
         std::cout << "[DEBUG] inflate() iteration " << inflate_iteration
                   << ", avail_in=" << inflate_stream_.avail_in << std::endl;
         
-        // Z_SYNC_FLUSH is used to flush any pending data
         int ret = inflate(&inflate_stream_, Z_SYNC_FLUSH);
         
         std::cout << "[DEBUG] inflate() returned: " << ret;
@@ -473,7 +443,6 @@ std::vector<uint8_t> connection::decompress_frame(const uint8_t* data, size_t le
         
         if (ret != Z_OK && ret != Z_STREAM_END) {
             std::cout << "[DEBUG] ✗ inflate FAILED! Error: " << ret << " (" << inflate_stream_.msg << ")" << std::endl;
-            // Reset stream on error so next message can work
             inflateReset(&inflate_stream_);
             return std::vector<uint8_t>(data, data + len);
         }

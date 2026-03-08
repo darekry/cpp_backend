@@ -11,6 +11,8 @@
 namespace streaming {
 namespace ws {
 
+// WebSocket server managing multiple concurrent connections
+// Uses ASIO async accept for scalable connection handling
 class server {
 public:
     using connection_ptr = std::shared_ptr<connection>;
@@ -19,24 +21,23 @@ public:
     server(asio::io_context& io_context, unsigned short port);
     ~server();
     
-    // Uruchom serwer
+    // Start accepting connections
     void start();
     
-    // Broadcast do wszystkich połączeń
+    // Send to all connected clients - useful for broadcast notifications
     void broadcast(const std::string& message);
     
-    // Wyślij do konkretnego połączenia
+    // Send to specific connection by ID
     void send_to(const std::string& connection_id, const std::string& message);
     
-    // Zamknij połączenie
+    // Initiate close handshake for specific connection
     void close_connection(const std::string& connection_id);
     
-    // Ustaw handlery
+    // Handler registration for application-level logic
     void set_message_handler(message_handler handler) { message_handler_ = handler; }
     void set_connect_handler(std::function<void(connection_ptr)> handler) { connect_handler_ = handler; }
     void set_disconnect_handler(std::function<void(connection_ptr)> handler) { disconnect_handler_ = handler; }
     
-    // Liczba aktywnych połączeń
     size_t connection_count() const { return connections_.size(); }
     
 private:
@@ -45,7 +46,8 @@ private:
     void add_connection(connection_ptr conn);
     void remove_connection(const std::string& id);
     
-    // Called by connection when handshake is complete
+    // Called by connection after successful WebSocket handshake
+    // Ensures connect_handler runs only after connection is ready for messages
     void on_handshake_complete(connection_ptr conn);
     
     asio::ip::tcp::acceptor acceptor_;

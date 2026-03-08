@@ -6,7 +6,7 @@
 namespace streaming {
 namespace components {
 
-// Helper: Generate random session ID
+// 16-character hex ID provides 64 bits of entropy - sufficient for session uniqueness
 static std::string generate_session_id() {
     static std::random_device rd;
     static std::mt19937 gen(rd());
@@ -22,18 +22,20 @@ static std::string generate_session_id() {
     return result;
 }
 
-// message_builder implementation
+// cJSON-based message building - chosen for its small footprint and ease of use
 
 std::string message_builder::hello(const std::string& session_id, const std::string& version) {
     cJSON* root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "type", "HELLO");
     
     cJSON* payload = cJSON_CreateObject();
+    // Generate session ID if not provided - supports both server-assigned and client-generated
     std::string sid = session_id.empty() ? generate_session_id() : session_id;
     cJSON_AddStringToObject(payload, "sessionId", sid.c_str());
     cJSON_AddStringToObject(payload, "version", version.c_str());
     cJSON_AddItemToObject(root, "payload", payload);
     
+    // PrintUnformatted avoids whitespace overhead - smaller messages = faster transmission
     char* json_str = cJSON_PrintUnformatted(root);
     std::string result(json_str);
     free(json_str);
@@ -50,11 +52,12 @@ std::string message_builder::load_component(const component& comp) {
     cJSON_AddStringToObject(payload, "id", comp.id.c_str());
     cJSON_AddStringToObject(payload, "tag", comp.tag.c_str());
     
+    // Parent ID is optional - root components have no parent
     if (!comp.parent_id.empty()) {
         cJSON_AddStringToObject(payload, "parentId", comp.parent_id.c_str());
     }
     
-    // Classes
+    // Only include non-empty fields to minimize message size
     if (!comp.classes.empty()) {
         cJSON* classes_arr = cJSON_CreateArray();
         for (const auto& cls : comp.classes) {
@@ -63,22 +66,22 @@ std::string message_builder::load_component(const component& comp) {
         cJSON_AddItemToObject(payload, "classes", classes_arr);
     }
     
-    // Text content
+    // Text content - used for simple text nodes, avoids innerHTML security concerns
     if (!comp.text_content.empty()) {
         cJSON_AddStringToObject(payload, "textContent", comp.text_content.c_str());
     }
     
-    // Style
+    // Inline styles - use sparingly, prefer CSS classes
     if (!comp.style.empty()) {
         cJSON_AddStringToObject(payload, "style", comp.style.c_str());
     }
     
-    // Inner HTML
+    // innerHTML bypasses sanitization - only use for trusted content
     if (!comp.inner_html.empty()) {
         cJSON_AddStringToObject(payload, "innerHTML", comp.inner_html.c_str());
     }
     
-    // Attributes
+    // Attributes map directly to DOM attributes
     if (!comp.attributes.empty()) {
         cJSON* attrs = cJSON_CreateObject();
         for (const auto& [key, value] : comp.attributes) {
@@ -87,7 +90,7 @@ std::string message_builder::load_component(const component& comp) {
         cJSON_AddItemToObject(payload, "attributes", attrs);
     }
     
-    // Events
+    // Events array tells client which event types to report back
     if (!comp.events.empty()) {
         cJSON* events_arr = cJSON_CreateArray();
         for (const auto& evt : comp.events) {
@@ -106,6 +109,7 @@ std::string message_builder::load_component(const component& comp) {
     return result;
 }
 
+// Delta updates reduce bandwidth compared to full component replacement
 std::string message_builder::update_component(const std::string& id, 
                                                const std::unordered_map<std::string, std::string>& updates) {
     cJSON* root = cJSON_CreateObject();
@@ -129,6 +133,7 @@ std::string message_builder::update_component(const std::string& id,
     return result;
 }
 
+// Remove is minimal - only needs ID for DOM lookup
 std::string message_builder::remove_component(const std::string& id) {
     cJSON* root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "type", "REMOVE_COMPONENT");
@@ -145,6 +150,7 @@ std::string message_builder::remove_component(const std::string& id) {
     return result;
 }
 
+// Data updates allow state sync without rebuilding UI components
 std::string message_builder::data_update(const std::string& key, const std::string& value) {
     cJSON* root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "type", "DATA_UPDATE");
@@ -162,6 +168,7 @@ std::string message_builder::data_update(const std::string& key, const std::stri
     return result;
 }
 
+// Structured errors enable client-side recovery and user-friendly messages
 std::string message_builder::error(const std::string& code, const std::string& message) {
     cJSON* root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "type", "ERROR");

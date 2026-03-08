@@ -11,19 +11,21 @@
 namespace streaming {
 namespace demo {
 
-// Stan sesji demo (per połączenie)
+// Per-session state - server-driven architecture requires server-side state management
 struct demo_state {
-    std::string demo_type = "counter";  // "echo" | "counter"
-    int counter = 0;
-    std::string last_input;
+    std::string demo_type = "counter";  // Active demo type - allows runtime switching
+    int counter = 0;                     // Counter demo state
+    std::string last_input;              // Echo demo state
 };
 
-// Interfejs bazowy dla demo
+// Abstract base for demos - strategy pattern enables pluggable demo implementations
 class demo_base {
 public:
     virtual ~demo_base() = default;
     virtual std::string name() const = 0;
+    // init_ui builds initial component tree - called on connect and demo switch
     virtual void init_ui(std::shared_ptr<ws::connection> conn, demo_state& state) = 0;
+    // handle_action processes user interactions - component_id routes to correct handler
     virtual void handle_action(
         std::shared_ptr<ws::connection> conn,
         demo_state& state,
@@ -33,7 +35,7 @@ public:
     ) = 0;
 };
 
-// Registry demo - singleton
+// Singleton registry - enables demo discovery and dynamic instantiation
 class demo_registry {
 public:
     static demo_registry& instance();
@@ -45,6 +47,7 @@ public:
 private:
     std::unordered_map<std::string, std::unique_ptr<demo_base>> demos_;
     demo_registry() = default;
+    // Singleton pattern - delete copy operations
     demo_registry(const demo_registry&) = delete;
     demo_registry& operator=(const demo_registry&) = delete;
 };

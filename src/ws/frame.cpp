@@ -13,11 +13,11 @@ std::optional<frame> frame_parser::parse(const uint8_t* data, size_t len) {
     
     frame f;
     
-    // Pierwszy bajt: FIN (bit 7), RSV1-3 (bity 4-6), Opcode (bity 0-3)
+    // First byte layout per RFC 6455 section 5.2: FIN(1), RSV1-3(3), Opcode(4)
     f.fin = (data[0] & 0x80) != 0;
     
-    // RSV bits - RSV1=0x40, RSV2=0x20, RSV3=0x10
-    f.rsv1 = (data[0] & 0x40) != 0;  // Kompresja permessage-deflate
+    // RSV bits indicate extensions - RSV1=0x40 for permessage-deflate
+    f.rsv1 = (data[0] & 0x40) != 0;
     bool rsv2 = (data[0] & 0x20) != 0;
     bool rsv3 = (data[0] & 0x10) != 0;
     
@@ -30,13 +30,13 @@ std::optional<frame> frame_parser::parse(const uint8_t* data, size_t len) {
     
     f.op = static_cast<opcode>(data[0] & 0x0F);
     
-    // Drugi bajt: MASK (bit 7), Payload length (bity 0-6)
+    // Second byte: MASK(1), Payload length(7)
     f.mask = (data[1] & 0x80) != 0;
     uint64_t payload_len = data[1] & 0x7F;
     
     size_t header_size = 2;
     
-    // Extended payload length
+    // Extended payload length for messages > 125 bytes
     if (payload_len == 126) {
         if (len < 4) return std::nullopt;
         payload_len = (static_cast<uint64_t>(data[2]) << 8) | data[3];
@@ -50,7 +50,7 @@ std::optional<frame> frame_parser::parse(const uint8_t* data, size_t len) {
         header_size = 10;
     }
     
-    // Masking key
+    // Masking key - required for client→server frames per RFC 6455
     if (f.mask) {
         if (len < header_size + 4) return std::nullopt;
         f.masking_key = (static_cast<uint32_t>(data[header_size]) << 24) |
@@ -60,7 +60,7 @@ std::optional<frame> frame_parser::parse(const uint8_t* data, size_t len) {
         header_size += 4;
     }
     
-    // Payload
+    // Check if complete frame is available
     if (len < header_size + payload_len) {
         std::cout << "[DEBUG] parse: NEED MORE DATA - len=" << len
                   << ", header_size=" << header_size
@@ -74,7 +74,7 @@ std::optional<frame> frame_parser::parse(const uint8_t* data, size_t len) {
               << ", mask=" << f.mask
               << ", total_len=" << len << std::endl;
     
-    // Log raw bytes BEFORE payload extraction
+    // Debug: log raw bytes for troubleshooting frame parsing issues
     std::cout << "[DEBUG] parse: Raw bytes at offset 0: ";
     for (size_t i = 0; i < std::min(len, (size_t)20); ++i) {
         printf("%02X ", data[i]);
@@ -90,7 +90,7 @@ std::optional<frame> frame_parser::parse(const uint8_t* data, size_t len) {
     f.payload_len = payload_len;
     f.payload.assign(data + header_size, data + header_size + payload_len);
     
-    // Unmask payload if needed
+    // Unmask payload - client frames must be unmasked before processing
     if (f.mask) {
         std::cout << "[DEBUG] parse: Applying mask 0x" << std::hex << f.masking_key << std::dec << std::endl;
         std::cout << "[DEBUG] parse: Payload BEFORE unmask: ";
@@ -108,8 +108,7 @@ std::optional<frame> frame_parser::parse(const uint8_t* data, size_t len) {
         std::cout << std::endl;
     }
     
-    // Note: Decompression is now handled in connection::handle_frame()
-    // to maintain persistent zlib context across frames (permessage-deflate)
+    // Decompression handled in connection::handle_frame() to maintain persistent zlib context
     
     return f;
 }
@@ -117,11 +116,11 @@ std::optional<frame> frame_parser::parse(const uint8_t* data, size_t len) {
 std::vector<uint8_t> frame_parser::serialize(const frame& f, bool mask, uint32_t mask_key) {
     std::vector<uint8_t> result;
     
-    // Pierwszy bajt: FIN + Opcode
+    // First byte: FIN bit + opcode
     uint8_t first_byte = (f.fin ? 0x80 : 0x00) | static_cast<uint8_t>(f.op);
     result.push_back(first_byte);
     
-    // Drugi bajt + extended length
+    // Second byte + extended length encoding
     if (f.payload_len <= 125) {
         result.push_back(static_cast<uint8_t>((mask ? 0x80 : 0x00) | f.payload_len));
     } else if (f.payload_len <= 65535) {
@@ -135,7 +134,7 @@ std::vector<uint8_t> frame_parser::serialize(const frame& f, bool mask, uint32_t
         }
     }
     
-    // Masking key
+    // Masking key (only for client frames)
     if (mask) {
         result.push_back(static_cast<uint8_t>((mask_key >> 24) & 0xFF));
         result.push_back(static_cast<uint8_t>((mask_key >> 16) & 0xFF));
@@ -143,11 +142,11 @@ std::vector<uint8_t> frame_parser::serialize(const frame& f, bool mask, uint32_t
         result.push_back(static_cast<uint8_t>(mask_key & 0xFF));
     }
     
-    // Payload
+    // Payload data
     size_t payload_offset = result.size();
     result.insert(result.end(), f.payload.begin(), f.payload.end());
     
-    // Apply mask if needed
+    // Apply mask in-place if needed
     if (mask) {
         apply_mask(result.data() + payload_offset, f.payload_len, mask_key);
     }
@@ -169,11 +168,10 @@ frame frame_parser::create_close_frame(uint16_t code, const std::string& reason)
     f.fin = true;
     f.op = opcode::close;
     
-    // Status code (big endian)
+    // Status code in network byte order (big endian) per RFC 6455 section 5.5.1
     f.payload.push_back(static_cast<uint8_t>((code >> 8) & 0xFF));
     f.payload.push_back(static_cast<uint8_t>(code & 0xFF));
     
-    // Reason
     f.payload.insert(f.payload.end(), reason.begin(), reason.end());
     f.payload_len = f.payload.size();
     
@@ -206,7 +204,7 @@ size_t frame_parser::frame_size(uint64_t payload_len, bool masked) {
         base_header = 10;
     }
     
-    // Add 4 bytes for masking key if frame is masked (client->server frames per RFC 6455)
+    // Masked frames include 4-byte masking key per RFC 6455
     if (masked) {
         base_header += 4;
     }
@@ -215,6 +213,8 @@ size_t frame_parser::frame_size(uint64_t payload_len, bool masked) {
 }
 
 void frame_parser::apply_mask(uint8_t* data, size_t len, uint32_t mask) {
+    // XOR masking per RFC 6455 section 5.3
+    // Prevents cache poisoning attacks on intermediate proxies
     const uint8_t mask_bytes[4] = {
         static_cast<uint8_t>((mask >> 24) & 0xFF),
         static_cast<uint8_t>((mask >> 16) & 0xFF),

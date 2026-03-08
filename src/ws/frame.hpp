@@ -9,52 +9,51 @@
 namespace streaming {
 namespace ws {
 
-// Opcode dla ramek WebSocket (RFC 6455)
+// WebSocket opcodes per RFC 6455 section 5.2
 enum class opcode : uint8_t {
-    continuation = 0x0,
-    text = 0x1,
-    binary = 0x2,
-    close = 0x8,
-    ping = 0x9,
-    pong = 0xA
+    continuation = 0x0,  // Continuation frame for fragmented messages
+    text = 0x1,          // UTF-8 text data (used for JSON messages)
+    binary = 0x2,        // Binary data (not used in this project)
+    close = 0x8,         // Connection close handshake
+    ping = 0x9,          // Keepalive ping (requires pong response)
+    pong = 0xA           // Keepalive pong response
 };
 
-// Struktura ramki WebSocket
+// WebSocket frame structure per RFC 6455 section 5.2
+// Supports both masked (client→server) and unmasked (server→client) frames
 struct frame {
-    bool fin = true;
-    bool rsv1 = false;  // RSV1 bit - oznacza kompresję permessage-deflate
+    bool fin = true;      // Final frame in message (fragmentation not supported)
+    bool rsv1 = false;    // RSV1 bit set when permessage-deflate compression is used
     opcode op = opcode::text;
-    bool mask = false;
+    bool mask = false;    // Client frames must be masked per RFC 6455
     uint64_t payload_len = 0;
-    uint32_t masking_key = 0;
+    uint32_t masking_key = 0;  // XOR key for payload obfuscation
     std::vector<uint8_t> payload;
 };
 
-// Parser/generator ramek WebSocket
+// Frame parser following RFC 6455 binary framing format
 class frame_parser {
 public:
-    // Parsuje surowe dane do ramki
+    // Parse raw bytes into frame structure
+    // Returns nullopt if incomplete or invalid frame
     static std::optional<frame> parse(const uint8_t* data, size_t len);
     
-    // Serializuje ramkę do surowych danych
+    // Serialize frame to wire format
+    // Server frames are unmasked, client frames should be masked
     static std::vector<uint8_t> serialize(const frame& f, bool mask = false, uint32_t mask_key = 0);
     
-    // Tworzy ramkę tekstową
+    // Factory methods for common frame types
     static frame create_text_frame(const std::string& text);
-    
-    // Tworzy ramkę zamknięcia
     static frame create_close_frame(uint16_t code = 1000, const std::string& reason = "");
-    
-    // Tworzy ramkę ping
     static frame create_ping_frame();
-    
-    // Tworzy ramkę pong
     static frame create_pong_frame();
     
-    // Oblicza rozmiar ramki w bajtach (masked=true dla ramek klient->serwer)
+    // Calculate wire size for buffer allocation
+    // Masked frames include 4 extra bytes for masking key
     static size_t frame_size(uint64_t payload_len, bool masked = false);
     
 private:
+    // Apply XOR masking per RFC 6455 section 5.3
     static void apply_mask(uint8_t* data, size_t len, uint32_t mask);
 };
 

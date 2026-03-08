@@ -10,27 +10,27 @@ std::string echo_demo::name() const {
 }
 
 void echo_demo::init_ui(std::shared_ptr<ws::connection> conn, demo_state& state) {
-    // Create container div
+    // Container attaches to 'app' - the root element defined in bootstrap.html
     components::component container("container", "div");
     container.parent_id = "app";
     container.classes.push_back("container");
     container.style = "padding: 20px; text-align: center;";
     conn->send(components::message_builder::load_component(container));
     
-    // Create title
+    // Title component - static content, no event binding needed
     components::component title("title", "h1");
     title.parent_id = "container";
     title.text_content = "Echo Demo";
     conn->send(components::message_builder::load_component(title));
     
-    // Create description
+    // Description with styling - demonstrates inline styles for dynamic values
     components::component desc("desc", "p");
     desc.parent_id = "container";
     desc.text_content = "Type something in the input field below:";
     desc.style = "margin: 10px 0; color: #666;";
     conn->send(components::message_builder::load_component(desc));
     
-    // Create input field
+    // Input field - demonstrates two-way binding via input events
     components::component input("echo-input", "input");
     input.parent_id = "container";
     input.classes.push_back("input-field");
@@ -39,7 +39,7 @@ void echo_demo::init_ui(std::shared_ptr<ws::connection> conn, demo_state& state)
     input.style = "padding: 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 4px; width: 300px; margin: 10px 0;";
     conn->send(components::message_builder::load_component(input));
     
-    // Create output div
+    // Output div - receives updates on every keystroke for real-time feedback
     components::component output("echo-output", "div");
     output.parent_id = "container";
     output.classes.push_back("output");
@@ -57,8 +57,9 @@ void echo_demo::handle_action(
     const std::string& action,
     const std::string& data
 ) {
+    // Route by component_id - allows multiple interactive elements per demo
     if (action == "input" && component_id == "echo-input") {
-        // Parse value from data (simple JSON extraction)
+        // Simple JSON extraction - avoids full cJSON overhead for single field
         std::string value;
         size_t pos = data.find("\"value\"");
         if (pos != std::string::npos) {
@@ -71,7 +72,7 @@ void echo_demo::handle_action(
         
         state.last_input = value;
         
-        // Send update to client
+        // Delta update - only send changed properties, not full component
         std::unordered_map<std::string, std::string> updates;
         updates["textContent"] = "You typed: " + value;
         

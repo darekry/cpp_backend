@@ -1,4 +1,4 @@
-CXX = g++
+CXX = clang++
 CXXFLAGS = -Wall -Wextra -std=c++17 -O2
 LDFLAGS = -lpthread -lcjson -lssl -lcrypto -lz
 
