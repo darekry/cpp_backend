@@ -113,7 +113,12 @@ std::string create_handshake_response(const std::string& accept_key, bool enable
     oss << "Connection: Upgrade\r\n";
     oss << "Sec-WebSocket-Accept: " << accept_key << "\r\n";
     if (enable_compression) {
-        oss << "Sec-WebSocket-Extensions: permessage-deflate\r\n";
+        // CRITICAL: Add client_no_context_takeover to prevent context takeover
+        // Without this, browser reuses compression state between messages,
+        // but our server uses inflateReset() which clears state.
+        // This mismatch causes "invalid distance too far back" errors.
+        oss << "Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover\r\n";
+        std::cout << "[DEBUG] *** HANDSHAKE RESPONSE: permessage-deflate; client_no_context_takeover ***" << std::endl;
     }
     oss << "\r\n";
     return oss.str();
@@ -284,7 +289,8 @@ void connection::handle_read(std::error_code ec, size_t bytes_transferred) {
         }
         
         // Remove parsed data from buffer
-        size_t consumed = frame_parser::frame_size(f->payload_len);
+        // Note: Client->Server frames are always masked (RFC 6455)
+        size_t consumed = frame_parser::frame_size(f->payload_len, f->mask);
         frame_buffer_.erase(frame_buffer_.begin(), frame_buffer_.begin() + consumed);
         
         // Handle frame
@@ -404,7 +410,41 @@ std::vector<uint8_t> connection::decompress_frame(const uint8_t* data, size_t le
         return std::vector<uint8_t>(data, data + len);
     }
     
-    std::cout << "[DEBUG] Decompressing frame with persistent context, size: " << len << std::endl;
+    std::cout << "[DEBUG] ========== DECOMPRESSING FRAME ==========" << std::endl;
+    std::cout << "[DEBUG] Compressed payload size: " << len << std::endl;
+    
+    // DEBUG: Log entire payload in hex
+    std::cout << "[DEBUG] Compressed payload (hex): ";
+    for (size_t i = 0; i < len && i < 100; ++i) {
+        printf("%02X ", data[i]);
+    }
+    std::cout << std::endl;
+    
+    // DEBUG: Log last 4 bytes to verify if 0x00 0x00 0xFF 0xFF suffix exists
+    if (len >= 4) {
+        std::cout << "[DEBUG] Last 4 bytes: "
+                  << std::hex << (int)data[len-4] << " "
+                  << (int)data[len-3] << " "
+                  << (int)data[len-2] << " "
+                  << (int)data[len-1] << std::dec << std::endl;
+        
+        // Check for deflate terminator
+        if (data[len-4] == 0x00 && data[len-3] == 0x00 &&
+            data[len-2] == 0xFF && data[len-1] == 0xFF) {
+            std::cout << "[DEBUG] ✓ Suffix 0x00 0x00 0xFF 0xFF FOUND (deflate terminator)" << std::endl;
+        } else {
+            std::cout << "[DEBUG] ✗ Suffix 0x00 0x00 0xFF 0xFF NOT FOUND!" << std::endl;
+            std::cout << "[DEBUG] This may indicate the browser is NOT using context takeover" << std::endl;
+        }
+    }
+    
+    // CRITICAL FIX: Reset inflate state before each new message
+    // Without this, the zlib context retains state from previous messages,
+    // causing "invalid distance too far back" and "invalid stored block lengths" errors.
+    // This effectively disables context takeover, but ensures reliable decompression.
+    std::cout << "[DEBUG] Calling inflateReset()..." << std::endl;
+    int reset_ret = inflateReset(&inflate_stream_);
+    std::cout << "[DEBUG] inflateReset() returned: " << reset_ret << std::endl;
     
     inflate_stream_.next_in = const_cast<uint8_t*>(data);
     inflate_stream_.avail_in = len;
@@ -412,15 +452,27 @@ std::vector<uint8_t> connection::decompress_frame(const uint8_t* data, size_t le
     std::vector<uint8_t> output;
     uint8_t buffer[4096];
     
+    int inflate_iteration = 0;
     do {
+        inflate_iteration++;
         inflate_stream_.next_out = buffer;
         inflate_stream_.avail_out = sizeof(buffer);
         
-        // Z_SYNC_FLUSH is critical - it allows decompression to continue across frames
+        std::cout << "[DEBUG] inflate() iteration " << inflate_iteration
+                  << ", avail_in=" << inflate_stream_.avail_in << std::endl;
+        
+        // Z_SYNC_FLUSH is used to flush any pending data
         int ret = inflate(&inflate_stream_, Z_SYNC_FLUSH);
         
+        std::cout << "[DEBUG] inflate() returned: " << ret;
+        if (ret == Z_OK) std::cout << " (Z_OK)";
+        else if (ret == Z_STREAM_END) std::cout << " (Z_STREAM_END)";
+        else if (ret == Z_DATA_ERROR) std::cout << " (Z_DATA_ERROR)";
+        else if (ret == Z_BUF_ERROR) std::cout << " (Z_BUF_ERROR)";
+        std::cout << " msg: " << (inflate_stream_.msg ? inflate_stream_.msg : "null") << std::endl;
+        
         if (ret != Z_OK && ret != Z_STREAM_END) {
-            std::cout << "[DEBUG] inflate failed: " << ret << " (" << inflate_stream_.msg << ")" << std::endl;
+            std::cout << "[DEBUG] ✗ inflate FAILED! Error: " << ret << " (" << inflate_stream_.msg << ")" << std::endl;
             // Reset stream on error so next message can work
             inflateReset(&inflate_stream_);
             return std::vector<uint8_t>(data, data + len);
@@ -431,7 +483,9 @@ std::vector<uint8_t> connection::decompress_frame(const uint8_t* data, size_t le
         
     } while (inflate_stream_.avail_out == 0);
     
-    std::cout << "[DEBUG] Decompressed size: " << output.size() << std::endl;
+    std::cout << "[DEBUG] ✓ Decompressed successfully! Size: " << output.size() << std::endl;
+    std::cout << "[DEBUG] Decompressed text: " << std::string(output.begin(), output.end()) << std::endl;
+    std::cout << "[DEBUG] ===========================================" << std::endl;
     return output;
 }
 

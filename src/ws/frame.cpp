@@ -62,15 +62,50 @@ std::optional<frame> frame_parser::parse(const uint8_t* data, size_t len) {
     
     // Payload
     if (len < header_size + payload_len) {
+        std::cout << "[DEBUG] parse: NEED MORE DATA - len=" << len
+                  << ", header_size=" << header_size
+                  << ", payload_len=" << payload_len
+                  << ", need=" << (header_size + payload_len) << std::endl;
         return std::nullopt;
     }
+    
+    std::cout << "[DEBUG] parse: header_size=" << header_size
+              << ", payload_len=" << payload_len
+              << ", mask=" << f.mask
+              << ", total_len=" << len << std::endl;
+    
+    // Log raw bytes BEFORE payload extraction
+    std::cout << "[DEBUG] parse: Raw bytes at offset 0: ";
+    for (size_t i = 0; i < std::min(len, (size_t)20); ++i) {
+        printf("%02X ", data[i]);
+    }
+    std::cout << std::endl;
+    
+    std::cout << "[DEBUG] parse: Raw bytes at header_size (" << header_size << "): ";
+    for (size_t i = header_size; i < std::min(len, header_size + std::min(payload_len, (uint64_t)20)); ++i) {
+        printf("%02X ", data[i]);
+    }
+    std::cout << std::endl;
     
     f.payload_len = payload_len;
     f.payload.assign(data + header_size, data + header_size + payload_len);
     
     // Unmask payload if needed
     if (f.mask) {
+        std::cout << "[DEBUG] parse: Applying mask 0x" << std::hex << f.masking_key << std::dec << std::endl;
+        std::cout << "[DEBUG] parse: Payload BEFORE unmask: ";
+        for (size_t i = 0; i < std::min(f.payload.size(), (size_t)20); ++i) {
+            printf("%02X ", f.payload[i]);
+        }
+        std::cout << std::endl;
+        
         apply_mask(f.payload.data(), f.payload.size(), f.masking_key);
+        
+        std::cout << "[DEBUG] parse: Payload AFTER unmask: ";
+        for (size_t i = 0; i < std::min(f.payload.size(), (size_t)20); ++i) {
+            printf("%02X ", f.payload[i]);
+        }
+        std::cout << std::endl;
     }
     
     // Note: Decompression is now handled in connection::handle_frame()
@@ -161,14 +196,22 @@ frame frame_parser::create_pong_frame() {
     return f;
 }
 
-size_t frame_parser::frame_size(uint64_t payload_len) {
+size_t frame_parser::frame_size(uint64_t payload_len, bool masked) {
+    size_t base_header;
     if (payload_len <= 125) {
-        return 2 + payload_len;
+        base_header = 2;
     } else if (payload_len <= 65535) {
-        return 4 + payload_len;
+        base_header = 4;
     } else {
-        return 10 + payload_len;
+        base_header = 10;
     }
+    
+    // Add 4 bytes for masking key if frame is masked (client->server frames per RFC 6455)
+    if (masked) {
+        base_header += 4;
+    }
+    
+    return base_header + payload_len;
 }
 
 void frame_parser::apply_mask(uint8_t* data, size_t len, uint32_t mask) {

@@ -4,6 +4,10 @@
 🟢 **Implementacja zakończona** - Backend C++ z ASIO, WebSocket, Component Registry.
 
 ## Ostatnie Zmiany
+- 2026-03-08: **BUGFIX** - Naprawiony błąd w parsowaniu ramek WebSocket
+  - Problem: `frame_parser::frame_size()` nie uwzględniał 4 bajtów masking key
+  - Skutek: Desynchronizacja bufora → błędne opcode ramek → brak obsługi USER_ACTION
+  - Rozwiązanie: Dodano parametr `masked` do `frame_size()` i przekazywanie flagi `f->mask`
 - 2026-03-08: **BUGFIX** - Naprawiony race condition w WebSocket handshake
   - Problem: `connect_handler` był wywoływany przed zakończeniem handshake
   - Rozwiązanie: Dodano `on_handshake_complete()` wołane po ustawieniu `state_ = open`
@@ -14,7 +18,7 @@
 - 2026-03-08: Demo aplikacja - licznik kliknięć
 
 ## Aktualny Fokus
-Projekt gotowy do testowania. Naprawiono problem z brakiem danych po połączeniu WS.
+Projekt w pełni funkcjonalny. Licznik kliknięć działa poprawnie.
 
 ## Następne Kroki
 1. Kompilacja: `make`

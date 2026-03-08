@@ -51,8 +51,8 @@ public:
     // Tworzy ramkę pong
     static frame create_pong_frame();
     
-    // Oblicza rozmiar ramki w bajtach
-    static size_t frame_size(uint64_t payload_len);
+    // Oblicza rozmiar ramki w bajtach (masked=true dla ramek klient->serwer)
+    static size_t frame_size(uint64_t payload_len, bool masked = false);
     
 private:
     static void apply_mask(uint8_t* data, size_t len, uint32_t mask);
