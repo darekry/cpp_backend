@@ -163,6 +163,15 @@ frame frame_parser::create_text_frame(const std::string& text) {
     return f;
 }
 
+frame frame_parser::create_binary_frame(const std::vector<uint8_t>& data) {
+    frame f;
+    f.fin = true;
+    f.op = opcode::binary;
+    f.payload_len = data.size();
+    f.payload = data;
+    return f;
+}
+
 frame frame_parser::create_close_frame(uint16_t code, const std::string& reason) {
     frame f;
     f.fin = true;

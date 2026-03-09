@@ -148,6 +148,15 @@ void connection::send(const std::string& message) {
     send_frame(f);
 }
 
+void connection::send_binary(const std::vector<uint8_t>& data) {
+    if (state_ != connection_state::open) {
+        return;
+    }
+    
+    frame f = frame_parser::create_binary_frame(data);
+    send_frame(f);
+}
+
 void connection::close(uint16_t code, const std::string& reason) {
     if (state_ == connection_state::closed || state_ == connection_state::closing) {
         return;
@@ -302,6 +311,25 @@ void connection::handle_frame(const frame& f) {
                 message_handler_(shared_from_this(), message);
             } else {
                 std::cout << "[DEBUG] WARNING: message_handler_ is NULL!" << std::endl;
+            }
+            break;
+        }
+        
+        case opcode::binary: {
+            std::cout << "[DEBUG] Binary message received, size=" << f.payload_len
+                      << ", rsv1=" << f.rsv1 << std::endl;
+            
+            std::vector<uint8_t> payload = f.payload;
+            if (f.rsv1 && f.payload_len > 0) {
+                std::cout << "[DEBUG] Binary frame is compressed (RSV1=1), decompressing..." << std::endl;
+                payload = decompress_frame(f.payload.data(), f.payload.size());
+                std::cout << "[DEBUG] Decompressed binary payload size: " << payload.size() << std::endl;
+            }
+            
+            if (binary_handler_) {
+                binary_handler_(shared_from_this(), payload);
+            } else {
+                std::cout << "[DEBUG] WARNING: binary_handler_ is NULL!" << std::endl;
             }
             break;
         }

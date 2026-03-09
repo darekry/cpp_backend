@@ -44,6 +44,7 @@ public:
     
     // Factory methods for common frame types
     static frame create_text_frame(const std::string& text);
+    static frame create_binary_frame(const std::vector<uint8_t>& data);
     static frame create_close_frame(uint16_t code = 1000, const std::string& reason = "");
     static frame create_ping_frame();
     static frame create_pong_frame();

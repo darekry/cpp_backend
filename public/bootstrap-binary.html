@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Streaming Frontend (Binary Protocol)</title>
+</head>
+<body>
+<div id="app"></div>
+<script>
+(function(){
+// Connect directly to WebSocket server on port 8089
+var ws=new WebSocket('ws://localhost:8089');
+var protocol=null;
+ws.onmessage=function(e){
+ if(e.data instanceof ArrayBuffer){
+  if(protocol)protocol.onMessage(e);
+  return;
+ }
+ try{
+  var msg=JSON.parse(e.data);
+  if(msg.type==='HELLO'){
+   console.log('Connected, session:',msg.payload.sessionId);
+   if(msg.payload.supportsBinary)console.log('Binary supported');
+  }
+  else if(msg.type==='LOAD_JS_MODULE'){
+    console.log('Loading JS module:',msg.payload.moduleId);
+    eval(msg.payload.code);
+    ws.binaryType='arraybuffer';
+    protocol=new BinaryProtocol(ws,document.getElementById('app'));
+    protocol.setupEventDelegation();
+    protocol.sendBinaryReady();
+    console.log('Binary mode active, sent BINARY_MODE_READY');
+   }
+ }catch(ex){console.error('Parse error:',ex)}
+};
+ws.onerror=function(e){console.error('WS error',e)};
+ws.onclose=function(){console.log('WS closed')};
+})();
+</script>
+</body>
+</html>

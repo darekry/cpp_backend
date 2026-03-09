@@ -27,6 +27,7 @@ enum class connection_state {
 class connection : public std::enable_shared_from_this<connection> {
 public:
     using message_handler = std::function<void(std::shared_ptr<connection>, const std::string&)>;
+    using binary_handler = std::function<void(std::shared_ptr<connection>, const std::vector<uint8_t>&)>;
     using close_handler = std::function<void(std::shared_ptr<connection>)>;
     
     connection(asio::ip::tcp::socket socket, server& parent);
@@ -38,14 +39,20 @@ public:
     // Queue text message for async delivery
     void send(const std::string& message);
     
+    // Queue binary message for async delivery
+    void send_binary(const std::vector<uint8_t>& data);
+    
     // Initiate close handshake per RFC 6455 section 5.5.1
     void close(uint16_t code = 1000, const std::string& reason = "");
     
     const std::string& id() const { return id_; }
     connection_state state() const { return state_; }
+    bool binary_mode() const { return binary_mode_; }
+    void set_binary_mode(bool mode) { binary_mode_ = mode; }
     
     // Handler registration - allows external logic to process messages
     void set_message_handler(message_handler handler) { message_handler_ = handler; }
+    void set_binary_handler(binary_handler handler) { binary_handler_ = handler; }
     void set_close_handler(close_handler handler) { close_handler_ = handler; }
     
 private:
@@ -79,7 +86,11 @@ private:
     std::vector<uint8_t> frame_buffer_;
     
     message_handler message_handler_;
+    binary_handler binary_handler_;
     close_handler close_handler_;
+    
+    // Binary protocol mode - set after LOAD_JS_MODULE
+    bool binary_mode_ = false;
     
     // Per-message deflate extension (RFC 7692) - reduces bandwidth for text messages
     z_stream inflate_stream_;          // Decompression context per connection
