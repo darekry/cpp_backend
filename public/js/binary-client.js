@@ -4,7 +4,7 @@
  * Ten moduł jest przesyłany przez LOAD_JS_MODULE po nawiązaniu połączenia WebSocket.
  * Zawiera implementację binarnego protokołu komunikacyjnego.
  * 
- * @version 1.0.0
+ * @version 1.1.0
  */
 
 (function(global) {
@@ -102,13 +102,6 @@
         readString() {
             const len = this.readUint16();
             if (len === 0) return '';
-            // DEBUG: Log raw bytes before reading
-            if (this.offset < 20) {
-                console.log(`[DEBUG readString] offset=${this.offset}, len=${len}, bufferLen=${this.buffer.byteLength}`);
-                const hex = Array.from(new Uint8Array(this.buffer, 0, Math.min(40, this.buffer.byteLength)))
-                    .map(b => b.toString(16).padStart(2, '0')).join(' ');
-                console.log(`[DEBUG readString] first 40 bytes: ${hex}`);
-            }
             const str = new TextDecoder('utf-8').decode(
                 new Uint8Array(this.buffer, this.offset, len)
             );
@@ -141,7 +134,7 @@
             const count = this.readUint16();
             const map = {};
             for (let i = 0; i < count; i++) {
-                const fieldCode = this.readUint8();  // Field code as uint8, not string!
+                const fieldCode = this.readUint8();
                 const valueType = this.readUint8();
                 map[fieldCode] = this.readValue(valueType);
             }
@@ -205,6 +198,7 @@
             this.buffer = new ArrayBuffer(initialSize);
             this.view = new DataView(this.buffer);
             this.offset = 0;
+            this.headerOffset = 0;  // Miejsce na nagłówek (wypełniane na końcu)
         }
 
         ensureCapacity(bytes) {
@@ -310,12 +304,32 @@
             }
         }
 
-        writeHeader(msgType, payloadLen, flags = 0) {
-            this.writeUint8(0x01);
-            this.writeUint8(msgType);
-            this.writeUint8(flags);
-            this.writeUint8(0x00);
-            this.writeUint32(payloadLen);
+        // Zapisuje nagłówek - wywoływane PO zapisaniu payload
+        writeHeader(msgType, flags = 0) {
+            const payloadLen = this.offset - 8;  // Odejmujemy 8 bajtów nagłówka
+            this.view.setUint8(0, 0x01);         // version
+            this.view.setUint8(1, msgType);
+            this.view.setUint8(2, flags);
+            this.view.setUint8(3, 0x00);         // reserved
+            this.view.setUint32(4, payloadLen, false);
+        }
+
+        // Rozpoczyna wiadomość - rezerwuje miejsce na nagłówek
+        startMessage(msgType, flags = 0) {
+            this.headerOffset = this.offset;
+            this.offset += 8;  // Rezerwuj 8 bajtów na nagłówek
+            this.pendingMsgType = msgType;
+            this.pendingFlags = flags;
+        }
+
+        // Kończy wiadomość - wypełnia nagłówek
+        endMessage() {
+            const payloadLen = this.offset - this.headerOffset - 8;
+            this.view.setUint8(this.headerOffset, 0x01);
+            this.view.setUint8(this.headerOffset + 1, this.pendingMsgType);
+            this.view.setUint8(this.headerOffset + 2, this.pendingFlags);
+            this.view.setUint8(this.headerOffset + 3, 0x00);
+            this.view.setUint32(this.headerOffset + 4, payloadLen, false);
         }
 
         getBuffer() {
@@ -335,10 +349,10 @@
         constructor(rootElement) {
             this.root = rootElement;
             this.components = new Map();
+            this.dataBindings = [];  // Maps data_id (uint16) -> element_id
         }
 
         renderComponent(reader, payloadLen) {
-            const startPos = reader.position();
             const id = reader.readString();
             const tag = reader.readString();
             const parentId = reader.readString();
@@ -379,16 +393,31 @@
                 parent.appendChild(element);
                 this.components.set(id, element);
                 console.log(`[ComponentRenderer] Loaded component: ${id} (${tag})`);
+                
+                // Register data-id binding if present
+                if (attributes['data-id'] !== undefined) {
+                    this.registerDataBinding(id, attributes['data-id']);
+                }
             } else {
                 console.warn(`[ComponentRenderer] Parent not found: ${parentId} for component ${id}`);
             }
 
-            return { id, element };
+            return { id, element, attributes };
+        }
+
+        registerDataBinding(elementId, dataId) {
+            if (dataId !== undefined && dataId !== null) {
+                const numericId = parseInt(dataId, 10);
+                if (!isNaN(numericId)) {
+                    this.dataBindings[numericId] = elementId;
+                    console.log(`[ComponentRenderer] Registered data binding: data_id=${numericId} -> element="${elementId}"`);
+                }
+            }
         }
 
         updateComponent(reader, payloadLen) {
             const id = reader.readString();
-            const updates = reader.readUpdateMap();  // Use readUpdateMap for uint8 field codes
+            const updates = reader.readUpdateMap();
 
             const element = document.getElementById(id);
             if (!element) {
@@ -534,19 +563,30 @@
         }
 
         handleDataUpdate(reader) {
-            const key = reader.readString();
+            const dataId = reader.readUint16();
             const valueType = reader.readUint8();
             const value = reader.readValue(valueType);
-            this.data.set(key, value);
-            console.log(`[BinaryProtocol] Data update: ${key} =`, value);
-            window.dispatchEvent(new CustomEvent('dataupdate', { detail: { key, value } }));
+            
+            this.data.set(dataId, value);
+            console.log(`[BinaryProtocol] Data update: data_id=${dataId} =`, value);
+            
+            const elementId = this.renderer.dataBindings[dataId];
+            if (elementId) {
+                const element = document.getElementById(elementId);
+                if (element) {
+                    element.textContent = value;
+                    console.log(`[BinaryProtocol] Updated element "${elementId}" with value ${value}`);
+                }
+            }
+            
+            window.dispatchEvent(new CustomEvent('dataupdate', { detail: { dataId, value } }));
         }
 
         handleExecuteScript(reader) {
             const script = reader.readString();
             console.log('[BinaryProtocol] Executing script');
             try {
-                eval(script);
+                new Function(script)();
             } catch (e) {
                 console.error('[BinaryProtocol] Script execution error:', e);
             }
@@ -560,100 +600,87 @@
         }
 
         sendBinaryReady() {
-            const writer = new BinaryWriter(16);
-            writer.writeHeader(MsgType.BINARY_MODE_READY, 0);
+            const writer = new BinaryWriter(8);
+            writer.startMessage(MsgType.BINARY_MODE_READY);
+            writer.endMessage();
             this.ws.send(writer.getBuffer());
             console.log('[BinaryProtocol] Sent BINARY_MODE_READY');
         }
 
         sendUserAction(componentId, action, data = {}) {
             const writer = new BinaryWriter(512);
-            const payloadWriter = new BinaryWriter(256);
-            payloadWriter.writeString(componentId);
-            payloadWriter.writeString(action);
-            payloadWriter.writeMap(data);
-            const payloadLen = payloadWriter.offset;
-
-            writer.writeHeader(MsgType.USER_ACTION, payloadLen);
+            writer.startMessage(MsgType.USER_ACTION);
             writer.writeString(componentId);
             writer.writeString(action);
             writer.writeMap(data);
-
+            writer.endMessage();
             this.ws.send(writer.getBuffer());
             console.log(`[BinaryProtocol] Sent USER_ACTION: ${componentId} -> ${action}`);
         }
 
         sendError(code, message) {
             const writer = new BinaryWriter(256);
-            const payloadWriter = new BinaryWriter(128);
-            payloadWriter.writeUint16(code);
-            payloadWriter.writeString(message);
-            const payloadLen = payloadWriter.offset;
-
-            writer.writeHeader(MsgType.ERROR, payloadLen);
+            writer.startMessage(MsgType.ERROR);
             writer.writeUint16(code);
             writer.writeString(message);
-
+            writer.endMessage();
             this.ws.send(writer.getBuffer());
         }
 
         setupEventDelegation() {
-            document.addEventListener('click', (e) => {
-                const target = e.target;
-                if (target.id && target.dataset.events?.includes('click')) {
-                    this.sendUserAction(target.id, 'click', {
-                        shiftKey: e.shiftKey,
-                        ctrlKey: e.ctrlKey,
-                        altKey: e.altKey
-                    });
-                }
-            });
-
-            document.addEventListener('input', (e) => {
-                const target = e.target;
-                if (target.id && target.dataset.events?.includes('input')) {
-                    this.sendUserAction(target.id, 'input', { value: target.value });
-                }
-            });
-
-            document.addEventListener('change', (e) => {
-                const target = e.target;
-                if (target.id && target.dataset.events?.includes('change')) {
-                    const data = { value: target.value };
-                    if (target.type === 'checkbox') {
-                        data.checked = target.checked;
+            // Mapa konfiguracji eventów: eventType -> dodatkowe dane
+            const eventConfigs = [
+                {
+                    type: 'click',
+                    getData: (e) => ({ shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey })
+                },
+                {
+                    type: 'input',
+                    getData: (e) => ({ value: e.target.value })
+                },
+                {
+                    type: 'change',
+                    getData: (e) => {
+                        const data = { value: e.target.value };
+                        if (e.target.type === 'checkbox') {
+                            data.checked = e.target.checked;
+                        }
+                        return data;
                     }
-                    this.sendUserAction(target.id, 'change', data);
-                }
-            });
-
-            document.addEventListener('submit', (e) => {
-                const target = e.target;
-                if (target.id && target.dataset.events?.includes('submit')) {
-                    e.preventDefault();
-                    this.sendUserAction(target.id, 'submit', {});
-                }
-            });
-
-            document.addEventListener('keydown', (e) => {
-                const target = e.target;
-                if (target.id && target.dataset.events?.includes('keydown')) {
-                    this.sendUserAction(target.id, 'keydown', {
+                },
+                {
+                    type: 'submit',
+                    preventDefault: true,
+                    getData: () => ({})
+                },
+                {
+                    type: 'keydown',
+                    getData: (e) => ({
                         key: e.key,
                         code: e.code,
                         shiftKey: e.shiftKey,
                         ctrlKey: e.ctrlKey,
                         altKey: e.altKey
-                    });
+                    })
+                },
+                {
+                    type: 'keyup',
+                    getData: (e) => ({ key: e.key, code: e.code })
                 }
-            });
+            ];
 
-            document.addEventListener('keyup', (e) => {
-                const target = e.target;
-                if (target.id && target.dataset.events?.includes('keyup')) {
-                    this.sendUserAction(target.id, 'keyup', { key: e.key, code: e.code });
-                }
-            });
+            // Rejestracja wszystkich eventów w pętli
+            for (const config of eventConfigs) {
+                document.addEventListener(config.type, (e) => {
+                    const target = e.target;
+                    if (target.id && target.dataset.events?.includes(config.type)) {
+                        if (config.preventDefault) {
+                            e.preventDefault();
+                        }
+                        this.sendUserAction(target.id, config.type, config.getData(e));
+                    }
+                });
+            }
 
             console.log('[BinaryProtocol] Event delegation setup complete');
         }

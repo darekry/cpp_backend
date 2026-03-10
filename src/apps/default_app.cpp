@@ -56,10 +56,11 @@ static void init_counter_view(app_context_t* ctx, default_state* s) {
         .text("Click the button to increment the counter!")
         .style("margin: 10px 0; color: #666;"));
     
-    // Counter button
+    // Counter button with data-id for binary DATA_UPDATE
     app::send_element(ctx, ui::elements::button("counter-btn")
         .parent("view-container")
         .text("Count: " + std::to_string(s->counter))
+        .attr("data-id", "0")  // Binary data binding ID
         .style("padding: 12px 24px; font-size: 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; margin: 10px;")
         .on("click"));
     
@@ -79,9 +80,17 @@ static void handle_counter_action(app_context_t* ctx, default_state* s,
     
     if (strcmp(component_id, "counter-btn") == 0) {
         s->counter++;
-        app::update_text(ctx, "counter-btn", 
-                        ("Count: " + std::to_string(s->counter)).c_str());
-        std::cout << "[default_app] Counter: " << s->counter << std::endl;
+        // Send binary DATA_UPDATE with counter value (data_id = 0)
+        app::send_data_update_int32(ctx, 0, s->counter);
+        std::cout << "[default_app] Counter: " << s->counter << " (via DATA_UPDATE)" << std::endl;
+        
+        // Execute script when counter reaches 10
+        if (s->counter == 10) {
+            auto conn = app::get_connection(ctx);
+            auto msg = binary::build_execute_script("alert('10!')");
+            conn->send_binary(msg);
+            std::cout << "[default_app] Sent EXECUTE_SCRIPT: alert('10!')" << std::endl;
+        }
     }
 }
 

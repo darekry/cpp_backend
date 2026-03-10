@@ -8,7 +8,7 @@
 #include "generated/binary_client_js.hpp"
 #include "app/app_loader.hpp"
 #include "app/cli.hpp"
-
+#include "ws/connection.hpp"
 #include <iostream>
 #include <memory>
 #include <string>
@@ -29,18 +29,7 @@ static std::unordered_map<std::string, app_state_t> session_states;
 static std::unordered_map<std::string, bool> session_binary_ready;
 
 // Random IDs prevent session hijacking and ensure uniqueness across restarts
-std::string generate_session_id() {
-    static std::random_device rd;
-    static std::mt19937 gen(rd());
-    static const char* chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-    std::uniform_int_distribution<> dis(0, 35);
-    
-    std::string id;
-    for (int i = 0; i < 8; ++i) {
-        id += chars[dis(gen)];
-    }
-    return id;
-}
+
 
 // Escape special characters for JSON string (needed for LOAD_JS_MODULE message)
 std::string escape_json_string(const std::string& input) {

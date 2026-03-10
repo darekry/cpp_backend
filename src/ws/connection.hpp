@@ -9,10 +9,11 @@
 #include "frame.hpp"
 #include <zlib.h>
 
+std::string generate_session_id();
 namespace streaming {
-namespace ws {
-
-class server;
+    namespace ws {
+        
+        class server;
 
 // Connection lifecycle per RFC 6455 - states mirror WebSocket protocol phases
 enum class connection_state {
@@ -74,7 +75,6 @@ private:
     void send_frame(const frame& f);
     
     // Random session ID for debugging and session tracking
-    static std::string generate_session_id();
     
     asio::ip::tcp::socket socket_;
     server& server_;

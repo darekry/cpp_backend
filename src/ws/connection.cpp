@@ -11,6 +11,18 @@
 #include <openssl/bio.h>
 #include <openssl/buffer.h>
 
+std::string generate_session_id() {
+    static std::random_device rd;
+    static std::mt19937 gen(rd());
+    static const char* chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+    std::uniform_int_distribution<> dis(0, 35);
+    
+    std::string id;
+    for (int i = 0; i < 8; ++i) {
+        id += chars[dis(gen)];
+    }
+    return id;
+}
 namespace streaming {
 namespace ws {
 
@@ -339,19 +351,6 @@ void connection::do_write(const std::vector<uint8_t>& data) {
                 state_ = connection_state::closed;
             }
         });
-}
-
-std::string connection::generate_session_id() {
-    static std::random_device rd;
-    static std::mt19937 gen(rd());
-    static std::uniform_int_distribution<> dis(0, 15);
-    
-    std::stringstream ss;
-    ss << std::hex;
-    for (int i = 0; i < 16; ++i) {
-        ss << dis(gen);
-    }
-    return ss.str();
 }
 
 // ==================== Per-message Deflate ====================
