@@ -22,9 +22,6 @@ using namespace streaming;
 // Server-driven architecture requires per-session state to maintain UI consistency
 static std::unordered_map<std::string, std::shared_ptr<demo::demo_state>> session_states;
 
-// Track binary mode per session
-static std::unordered_map<std::string, bool> session_binary_mode;
-
 // Track if client signaled ready for binary messages (BINARY_MODE_READY received)
 static std::unordered_map<std::string, bool> session_binary_ready;
 
@@ -42,7 +39,7 @@ std::string generate_session_id() {
     return id;
 }
 
-// Escape special characters for JSON string
+// Escape special characters for JSON string (needed for LOAD_JS_MODULE message)
 std::string escape_json_string(const std::string& input) {
     std::string output;
     output.reserve(input.size() * 1.1);  // Reserve slightly more space
@@ -71,13 +68,13 @@ std::string escape_json_string(const std::string& input) {
     return output;
 }
 
-// Build HELLO message with supportsBinary flag
+// Build HELLO message with supportsBinary flag (JSON format for initial handshake)
 std::string build_hello_message(const std::string& session_id) {
     return R"({"type":"HELLO","payload":{"sessionId":")" + session_id + 
            R"(","version":"1.0.0","supportsBinary":true}})";
 }
 
-// Build LOAD_JS_MODULE message with embedded JS code
+// Build LOAD_JS_MODULE message with embedded JS code (JSON format for initial handshake)
 std::string build_load_js_module_message() {
     // Get JS code from generated header
     std::string js_code(reinterpret_cast<const char*>(public_js_binary_client_min_js), 
@@ -91,69 +88,26 @@ std::string build_load_js_module_message() {
            escaped + R"("}})";
 }
 
-// Simple string parsing avoids cJSON dependency in main event loop
+// User action data parsed from binary message
 struct UserAction {
-    std::string type;
-    std::string action;
     std::string component_id;
-    std::string data;
+    std::string action;
 };
 
-// Helper function to handle USER_ACTION - eliminates duplication between text and binary handlers
+// Helper function to handle USER_ACTION
 void handle_user_action(std::shared_ptr<ws::connection> conn,
                         std::shared_ptr<demo::demo_state> state,
                         const UserAction& action) {
     auto& registry = demo::demo_registry::instance();
     auto demo = registry.get(state->demo_type);
     if (demo) {
-        demo->handle_action(conn, *state, action.component_id, action.action, action.data);
+        demo->handle_action(conn, *state, action.component_id, action.action, "");
     }
-}
-
-UserAction parse_user_action(const std::string& json_str) {
-    UserAction result;
-    
-    // Manual string search is faster than full JSON parse for simple message types
-    size_t pos = json_str.find("\"type\"");
-    if (pos != std::string::npos) {
-        size_t start = json_str.find("\"", pos + 6) + 1;
-        size_t end = json_str.find("\"", start);
-        result.type = json_str.substr(start, end - start);
-    }
-    
-    // Find componentId - used to route actions to correct handler
-    pos = json_str.find("\"componentId\"");
-    if (pos != std::string::npos) {
-        size_t start = json_str.find("\"", pos + 14) + 1;
-        size_t end = json_str.find("\"", start);
-        result.component_id = json_str.substr(start, end - start);
-    }
-    
-    // Find action - determines the type of user interaction (click, input, etc.)
-    pos = json_str.find("\"action\"");
-    if (pos != std::string::npos) {
-        size_t start = json_str.find("\"", pos + 9) + 1;
-        size_t end = json_str.find("\"", start);
-        result.action = json_str.substr(start, end - start);
-    }
-    
-    // Find data object - contains additional payload like input values
-    pos = json_str.find("\"data\"");
-    if (pos != std::string::npos) {
-        size_t start = json_str.find("{", pos);
-        size_t end = json_str.rfind("}") + 1;
-        if (start != std::string::npos && end != std::string::npos) {
-            result.data = json_str.substr(start, end - start);
-        }
-    }
-    
-    return result;
 }
 
 // Parse binary USER_ACTION message
 UserAction parse_binary_user_action(const uint8_t* data, size_t len) {
     UserAction result;
-    result.type = "USER_ACTION";
     
     try {
         BinaryReader reader(data, len);
@@ -168,24 +122,12 @@ UserAction parse_binary_user_action(const uint8_t* data, size_t len) {
         // Read payload
         result.component_id = reader.read_string();
         result.action = reader.read_string();
-        // Skip data map for now
-        // result.data = ... (would need to read map)
+        // Note: data map is skipped for simplicity
     } catch (const std::exception& e) {
         std::cerr << "Error parsing binary USER_ACTION: " << e.what() << std::endl;
     }
     
     return result;
-}
-
-// Parse SELECT_DEMO message to allow runtime demo switching
-std::string parse_demo_selection(const std::string& json_str) {
-    size_t pos = json_str.find("\"demoType\"");
-    if (pos != std::string::npos) {
-        size_t start = json_str.find("\"", pos + 11) + 1;
-        size_t end = json_str.find("\"", start);
-        return json_str.substr(start, end - start);
-    }
-    return "counter";  // default
 }
 
 // Register demos - plugin architecture allows adding new demos without modifying core logic
@@ -220,60 +162,11 @@ int main() {
             
             // Create state for this session - server-driven architecture requires server-side state
             auto state = std::make_shared<demo::demo_state>();
-            state->demo_type = "counter";  // Default demo - can be changed by SELECT_DEMO message
+            state->demo_type = "counter";  // Default demo
             session_states[session_id] = state;
-            session_binary_mode[session_id] = false;  // Start in JSON mode
             session_binary_ready[session_id] = false;  // Client not ready for binary yet
             
-            // Set message handler for this connection - each connection has its own handler
-            conn->set_message_handler([conn, session_id](std::shared_ptr<ws::connection>, const std::string& data) {
-                auto& states = session_states;
-                auto it = states.find(session_id);
-                if (it == states.end()) {
-                    std::cerr << "Session not found: " << session_id << std::endl;
-                    return;
-                }
-                
-                auto& state = it->second;
-                bool binary_mode = session_binary_mode[session_id];
-                
-                if (!binary_mode) {
-                    // JSON mode - parse as JSON
-                    std::cout << "[DEBUG] JSON message: " << data.substr(0, 100) << "..." << std::endl;
-                    auto action = parse_user_action(data);
-                    
-                    if (action.type == "SELECT_DEMO") {
-                        std::string demo_type = parse_demo_selection(data);
-                        state->demo_type = demo_type;
-                        std::cout << "Session " << session_id << " selected demo: " << demo_type << std::endl;
-                        
-                        auto& registry = demo::demo_registry::instance();
-                        auto demo = registry.get(demo_type);
-                        if (demo) {
-                            demo->init_ui(conn, *state);
-                        }
-                    } else if (action.type == "USER_ACTION") {
-                        handle_user_action(conn, state, action);
-                    }
-                } else {
-                    // Binary mode - data contains raw bytes
-                    std::cout << "[DEBUG] Binary message, size: " << data.size() << std::endl;
-                    
-                    // Parse binary message
-                    const uint8_t* binary_data = reinterpret_cast<const uint8_t*>(data.data());
-                    uint8_t msg_type = binary_data[1];  // Second byte is message type
-                    
-                    if (msg_type == static_cast<uint8_t>(MsgType::USER_ACTION)) {  // USER_ACTION
-                        auto action = parse_binary_user_action(binary_data, data.size());
-                        std::cout << "[DEBUG] Binary USER_ACTION: component='" << action.component_id
-                                  << "', action='" << action.action << "'" << std::endl;
-                        
-                        handle_user_action(conn, state, action);
-                    }
-                }
-            });
-            
-            // Set binary handler for this connection
+            // Set binary handler for this connection - ALL messages after handshake are binary
             conn->set_binary_handler([conn, session_id](std::shared_ptr<ws::connection>, const std::vector<uint8_t>& data) {
                 auto& states = session_states;
                 auto it = states.find(session_id);
@@ -283,7 +176,6 @@ int main() {
                 }
                 
                 auto& state = it->second;
-                std::cout << "[DEBUG] Binary handler called, size: " << data.size() << std::endl;
                 
                 // Parse binary message
                 if (data.size() < 8) {
@@ -297,8 +189,7 @@ int main() {
                 if (msg_type == static_cast<uint8_t>(MsgType::BINARY_MODE_READY)) {
                     std::cout << "[BINARY_MODE_READY] Received from session " << session_id << std::endl;
                     
-                    // Mark session as binary mode and ready
-                    session_binary_mode[session_id] = true;
+                    // Mark session as ready
                     session_binary_ready[session_id] = true;
                     
                     // NOW initialize the demo - client is ready for binary LOAD_COMPONENT messages
@@ -318,7 +209,8 @@ int main() {
                     return;
                 }
                 
-                if (msg_type == static_cast<uint8_t>(MsgType::USER_ACTION)) {  // USER_ACTION
+                // Handle USER_ACTION
+                if (msg_type == static_cast<uint8_t>(MsgType::USER_ACTION)) {
                     auto action = parse_binary_user_action(data.data(), data.size());
                     std::cout << "[DEBUG] Binary USER_ACTION: component='" << action.component_id
                               << "', action='" << action.action << "'" << std::endl;
@@ -330,18 +222,17 @@ int main() {
             // Set close handler to clean up session state and prevent memory leaks
             conn->set_close_handler([session_id](std::shared_ptr<ws::connection>) {
                 size_t erased = session_states.erase(session_id);
-                session_binary_mode.erase(session_id);
                 session_binary_ready.erase(session_id);
                 if (erased > 0) {
                     std::cout << "Cleaned up session " << session_id << " on disconnect" << std::endl;
                 }
             });
             
-            // Send HELLO with supportsBinary flag (JSON mode)
+            // Send HELLO with supportsBinary flag (JSON mode - initial handshake only)
             conn->send(build_hello_message(session_id));
             std::cout << "Sent HELLO with supportsBinary=true for session " << session_id << std::endl;
             
-            // Send LOAD_JS_MODULE with binary client code (JSON mode)
+            // Send LOAD_JS_MODULE with binary client code (JSON mode - initial handshake only)
             std::string js_module = build_load_js_module_message();
             conn->send(js_module);
             std::cout << "Sent LOAD_JS_MODULE (" << public_js_binary_client_min_js_len << " bytes) for session " << session_id << std::endl;
@@ -355,7 +246,7 @@ int main() {
         });
         
         std::cout << "WebSocket server ready at ws://localhost:" << WS_PORT << std::endl;
-        std::cout << "Binary protocol enabled" << std::endl;
+        std::cout << "Binary protocol only mode" << std::endl;
         std::cout << "Press Ctrl+C to stop" << std::endl;
         
         // Begin accepting connections - non-blocking, integrates with ASIO event loop
