@@ -11,24 +11,43 @@ BUILD_DIR = build
 BIN_NAME = streaming_server
 GENERATED_DIR = $(SRC_DIR)/generated
 
-# Generated JS header
-JS_HEADER = $(GENERATED_DIR)/binary_client_js.hpp
+# Generated files
 JS_SOURCE = public/js/binary-client.js
 JS_MINIFIED = public/js/binary-client.min.js
+JS_HEADER = $(GENERATED_DIR)/binary_client_js.hpp
 
 # Find all source files
 SOURCES = $(shell find $(SRC_DIR) -name '*.cpp')
 OBJECTS = $(SOURCES:$(SRC_DIR)/%.cpp=$(BUILD_DIR)/%.o)
 
-# Default target
-all: $(JS_HEADER) $(BUILD_DIR) $(BIN_NAME)
+# Default target - build everything
+all: generate $(BUILD_DIR) $(BIN_NAME)
 
-# Minify JS with Bun (fallback to copy if Bun not available)
+# Generate all generated files (JS minified + C++ header)
+generate: $(JS_HEADER)
+
+# Minify JS (uses terser/bun if available, otherwise copies)
+minify: $(JS_MINIFIED)
+
+# Minify JS with Bun or terser (fallback to copy if not available)
 $(JS_MINIFIED): $(JS_SOURCE)
-	@which bun > /dev/null 2>&1 && bun build $< --outfile $@ --minify || cp $< $@
-	@echo "Minified: $@"
+	@mkdir -p $(dir $@)
+	@if which bun > /dev/null 2>&1; then \
+		echo "Minifying with Bun..."; \
+		bun build $< --outfile $@ --minify; \
+	elif which terser > /dev/null 2>&1; then \
+		echo "Minifying with terser..."; \
+		terser $< -o $@; \
+	elif which uglifyjs > /dev/null 2>&1; then \
+		echo "Minifying with uglifyjs..."; \
+		uglifyjs $< -o $@; \
+	else \
+		echo "No minifier found (bun/terser/uglifyjs), copying as-is..."; \
+		cp $< $@; \
+	fi
+	@echo "Created: $@"
 
-# Generate JS header from minified JS using xxd -i
+# Generate C++ header from minified JS using xxd -i
 $(JS_HEADER): $(JS_MINIFIED)
 	@mkdir -p $(GENERATED_DIR)
 	xxd -i $< > $@.tmp
@@ -46,14 +65,20 @@ $(BIN_NAME): $(OBJECTS)
 	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
 	@echo "Build complete: $(BIN_NAME)"
 
-# Compile
+# Compile - main.o depends on generated header
+$(BUILD_DIR)/main.o: $(SRC_DIR)/main.cpp $(JS_HEADER)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+# Compile other files
 $(BUILD_DIR)/%.o: $(SRC_DIR)/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-# Clean
+# Clean - removes all generated and build files
 clean:
-	rm -rf $(BUILD_DIR) $(BIN_NAME)
+	rm -rf $(BUILD_DIR) $(BIN_NAME) $(JS_MINIFIED) $(JS_HEADER)
+	@echo "Cleaned: $(BUILD_DIR) $(BIN_NAME) $(JS_MINIFIED) $(JS_HEADER)"
 
 # Run
 run: $(BIN_NAME)
@@ -72,4 +97,4 @@ install-deps:
 install-deps-fedora:
 	sudo dnf install -y gcc-c++ make asio-devel cjson-devel openssl-devel
 
-.PHONY: all clean run debug install-deps install-deps-fedora
+.PHONY: all generate minify clean run debug install-deps install-deps-fedora
