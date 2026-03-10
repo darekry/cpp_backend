@@ -7,7 +7,6 @@
 |-------------|--------|---------------|
 | **C++** | C++17 | Główny język implementacji |
 | **ASIO** | standalone | Asynchroniczny I/O |
-| **cJSON** | 1.7.x | Parsing/generacja JSON |
 | **OpenSSL** | - | SHA1 dla WebSocket handshake |
 | **dlfcn** | POSIX | Dynamic loading (.so) - dlopen/dlsym |
 
@@ -25,12 +24,12 @@
 
 ### Instalacja Zależności (Ubuntu/Debian)
 ```bash
-sudo apt install build-essential libasio-dev libcjson-dev libssl-dev
+sudo apt install build-essential libasio-dev libssl-dev
 ```
 
 ### Instalacja Zależności (Fedora)
 ```bash
-sudo dnf install gcc-c++ make asio-devel cjson-devel openssl-devel
+sudo dnf install gcc-c++ make asio-devel openssl-devel
 ```
 
 **Uwaga**: `dlfcn` jest częścią standardowej biblioteki POSIX - nie wymaga instalacji.

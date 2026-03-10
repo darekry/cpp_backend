@@ -1,6 +1,6 @@
 CXX = clang++
 CXXFLAGS = -Wall -Wextra -std=c++17 -O2 -fPIC
-LDFLAGS = -lpthread -lcjson -lssl -lcrypto -lz -ldl
+LDFLAGS = -lpthread -lssl -lcrypto -lz -ldl
 
 # ASIO - header-only library
 ASIO_PATH ?= /usr/include
@@ -20,8 +20,8 @@ APPS_DIR = apps
 JS_SOURCE = public/js/binary-client.js
 JS_HEADER = $(GENERATED_DIR)/binary_client_js.hpp
 
-# Find all source files
-SOURCES = $(shell find $(SRC_DIR) -name '*.cpp' -not -path '$(SRC_DIR)/apps/*')
+# Find all source files (exclude apps/ and demo/)
+SOURCES = $(shell find $(SRC_DIR) -name '*.cpp' -not -path '$(SRC_DIR)/apps/*' -not -path '$(SRC_DIR)/demo/*')
 OBJECTS = $(SOURCES:$(SRC_DIR)/%.cpp=$(BUILD_DIR)/%.o)
 
 # Library objects (all except main.cpp)
@@ -45,7 +45,7 @@ $(JS_HEADER): $(JS_SOURCE)
 
 # Create build directories
 $(BUILD_DIR):
-	mkdir -p $(BUILD_DIR)/ws $(BUILD_DIR)/components $(BUILD_DIR)/demo $(BUILD_DIR)/binary $(BUILD_DIR)/ui $(BUILD_DIR)/app
+	mkdir -p $(BUILD_DIR)/ws $(BUILD_DIR)/components $(BUILD_DIR)/binary $(BUILD_DIR)/ui $(BUILD_DIR)/app
 
 # Create lib and apps directories
 $(LIB_DIR):

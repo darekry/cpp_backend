@@ -120,7 +120,6 @@ cpp_backend/
 │   │   └── cli.hpp/cpp       # CLI parsing
 │   ├── apps/                 # Kod źródłowy aplikacji
 │   │   └── default_app.cpp   # Domyślna aplikacja
-│   ├── demo/                 # Demo (counter, echo)
 │   ├── ws/                   # WebSocket
 │   ├── binary/               # Binary protocol
 │   └── ui/                   # UI elements

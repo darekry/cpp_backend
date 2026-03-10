@@ -26,28 +26,6 @@ struct component {
         : id(id), tag(tag) {}
 };
 
-// Message builder - constructs JSON protocol messages for WebSocket transport
-class message_builder {
-public:
-    // Session handshake - client uses session_id for reconnection logic
-    static std::string hello(const std::string& session_id, const std::string& version = "1.0.0");
-    
-    // Load new component into DOM - sent for initial UI and when adding elements
-    static std::string load_component(const component& comp);
-    
-    // Update existing component - delta updates reduce bandwidth vs full replacement
-    static std::string update_component(const std::string& id, const std::unordered_map<std::string, std::string>& updates);
-    
-    // Remove component from DOM - cleanup for state transitions
-    static std::string remove_component(const std::string& id);
-    
-    // Push data update - allows server to sync state without full component rebuild
-    static std::string data_update(const std::string& key, const std::string& value);
-    
-    // Error notification - structured errors enable client-side recovery logic
-    static std::string error(const std::string& code, const std::string& message);
-};
-
 } // namespace components
 } // namespace streaming
 

@@ -12,16 +12,16 @@ cpp_backend/
 │   ├── main.cpp              # Serwer (używa app_loader)
 │   ├── app/                  # Infrastruktura ładowania .so
 │   ├── apps/                 # Kod źródłowy aplikacji (default_app.cpp)
-│   ├── demo/                 # Demo (counter, echo) - NADAL ISTNIEJE
 │   ├── ws/                   # WebSocket
 │   ├── binary/               # Binary protocol
-│   └── ui/                   # UI elements
+│   ├── ui/                   # UI elements
+│   └── components/           # Component model
 ```
 
 ## Ostatnie Zmiany
+- 2026-03-10: **Code Debloat** - usunięto `src/demo/` (6 plików), oczyszczono `component.cpp/hpp`, usunięto zależność cJSON
 - 2026-03-10: Architektura .so - aplikacje jako osobne biblioteki
-- `src/demo/` nadal istnieje (zawiera counter_demo, echo_demo)
-- `src/apps/default_app.cpp` - domyślna aplikacja
+- `src/apps/default_app.cpp` - domyślna aplikacja (counter + echo)
 
 ## CLI
 ```bash
