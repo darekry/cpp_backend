@@ -84,6 +84,30 @@ inline std::vector<uint8_t> build_update_component_text(const std::string& id, c
     return message.get_buffer();
 }
 
+// Build binary REMOVE_COMPONENT message
+// Per binary-protocol.md section 5.5
+inline std::vector<uint8_t> build_remove_component(const std::string& id) {
+    BinaryWriter payload;
+    
+    // Component ID to remove
+    payload.write_string(id);
+    
+    // Build complete message
+    BinaryWriter message;
+    message.write_uint8(BINARY_PROTOCOL_VERSION);                            // version
+    message.write_uint8(static_cast<uint8_t>(MsgType::REMOVE_COMPONENT));     // msg_type
+    message.write_uint8(static_cast<uint8_t>(Flags::NONE));                   // flags
+    message.write_uint8(0x00);                                                 // reserved
+    message.write_uint32(static_cast<uint32_t>(payload.size()));
+    
+    const auto& payload_data = payload.get_buffer();
+    for (uint8_t byte : payload_data) {
+        message.write_uint8(byte);
+    }
+    
+    return message.get_buffer();
+}
+
 } // namespace binary
 } // namespace streaming
 

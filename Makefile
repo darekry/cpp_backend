@@ -1,6 +1,6 @@
 CXX = clang++
-CXXFLAGS = -Wall -Wextra -std=c++17 -O2
-LDFLAGS = -lpthread -lcjson -lssl -lcrypto -lz
+CXXFLAGS = -Wall -Wextra -std=c++17 -O2 -fPIC
+LDFLAGS = -lpthread -lcjson -lssl -lcrypto -lz -ldl
 
 # ASIO - header-only library
 ASIO_PATH ?= /usr/include
@@ -11,44 +11,31 @@ BUILD_DIR = build
 BIN_NAME = streaming_server
 GENERATED_DIR = $(SRC_DIR)/generated
 
+# Shared library and app targets
+LIB_DIR = lib
+LIB_NAME = libstreaming.so
+APPS_DIR = apps
+
 # Generated files
 JS_SOURCE = public/js/binary-client.js
-JS_MINIFIED = public/js/binary-client.min.js
 JS_HEADER = $(GENERATED_DIR)/binary_client_js.hpp
 
 # Find all source files
-SOURCES = $(shell find $(SRC_DIR) -name '*.cpp')
+SOURCES = $(shell find $(SRC_DIR) -name '*.cpp' -not -path '$(SRC_DIR)/apps/*')
 OBJECTS = $(SOURCES:$(SRC_DIR)/%.cpp=$(BUILD_DIR)/%.o)
 
-# Default target - build everything
-all: generate $(BUILD_DIR) $(BIN_NAME)
+# Library objects (all except main.cpp)
+LIB_SOURCES = $(filter-out $(SRC_DIR)/main.cpp,$(SOURCES))
+LIB_OBJECTS = $(LIB_SOURCES:$(SRC_DIR)/%.cpp=$(BUILD_DIR)/%.o)
 
-# Generate all generated files (JS minified + C++ header)
+# Default target - build everything
+all: generate $(BUILD_DIR) $(BIN_NAME) $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR)/default.so
+
+# Generate C++ header from JS using xxd -i (no minification)
 generate: $(JS_HEADER)
 
-# Minify JS (uses terser/bun if available, otherwise copies)
-minify: $(JS_MINIFIED)
-
-# Minify JS with Bun or terser (fallback to copy if not available)
-$(JS_MINIFIED): $(JS_SOURCE)
-	@mkdir -p $(dir $@)
-	@if which bun > /dev/null 2>&1; then \
-		echo "Minifying with Bun..."; \
-		bun build $< --outfile $@ --minify; \
-	elif which terser > /dev/null 2>&1; then \
-		echo "Minifying with terser..."; \
-		terser $< -o $@; \
-	elif which uglifyjs > /dev/null 2>&1; then \
-		echo "Minifying with uglifyjs..."; \
-		uglifyjs $< -o $@; \
-	else \
-		echo "No minifier found (bun/terser/uglifyjs), copying as-is..."; \
-		cp $< $@; \
-	fi
-	@echo "Created: $@"
-
-# Generate C++ header from minified JS using xxd -i
-$(JS_HEADER): $(JS_MINIFIED)
+# Generate C++ header from JS source using xxd -i (no minification)
+$(JS_HEADER): $(JS_SOURCE)
 	@mkdir -p $(GENERATED_DIR)
 	xxd -i $< > $@.tmp
 	sed 's/unsigned char/constexpr unsigned char/' $@.tmp > $@
@@ -58,12 +45,29 @@ $(JS_HEADER): $(JS_MINIFIED)
 
 # Create build directories
 $(BUILD_DIR):
-	mkdir -p $(BUILD_DIR)/ws $(BUILD_DIR)/components $(BUILD_DIR)/demo $(BUILD_DIR)/binary $(BUILD_DIR)/ui
+	mkdir -p $(BUILD_DIR)/ws $(BUILD_DIR)/components $(BUILD_DIR)/demo $(BUILD_DIR)/binary $(BUILD_DIR)/ui $(BUILD_DIR)/app
 
-# Link
+# Create lib and apps directories
+$(LIB_DIR):
+	mkdir -p $(LIB_DIR)
+
+$(APPS_DIR):
+	mkdir -p $(APPS_DIR)
+
+# Link executable (no -lstreaming needed - server includes all code directly)
 $(BIN_NAME): $(OBJECTS)
 	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
 	@echo "Build complete: $(BIN_NAME)"
+
+# Build shared library (all objects except main.cpp)
+$(LIB_DIR)/$(LIB_NAME): $(BUILD_DIR) $(LIB_DIR) $(LIB_OBJECTS)
+	$(CXX) -shared -o $@ $(LIB_OBJECTS) $(LDFLAGS)
+	@echo "Build complete: $@"
+
+# Build default app .so
+$(APPS_DIR)/default.so: $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR) src/apps/default_app.cpp
+	$(CXX) -shared -fPIC -o $@ src/apps/default_app.cpp -L./$(LIB_DIR) -lstreaming -Wl,-rpath,'$$ORIGIN/../lib'
+	@echo "Build complete: $@"
 
 # Compile - main.o depends on generated header
 $(BUILD_DIR)/main.o: $(SRC_DIR)/main.cpp $(JS_HEADER)
@@ -77,12 +81,12 @@ $(BUILD_DIR)/%.o: $(SRC_DIR)/%.cpp
 
 # Clean - removes all generated and build files
 clean:
-	rm -rf $(BUILD_DIR) $(BIN_NAME) $(JS_MINIFIED) $(JS_HEADER)
-	@echo "Cleaned: $(BUILD_DIR) $(BIN_NAME) $(JS_MINIFIED) $(JS_HEADER)"
+	rm -rf $(BUILD_DIR) $(BIN_NAME) $(JS_MINIFIED) $(JS_HEADER) $(LIB_DIR) $(APPS_DIR)/*.so
+	@echo "Cleaned: $(BUILD_DIR) $(BIN_NAME) $(JS_MINIFIED) $(JS_HEADER) $(LIB_DIR) $(APPS_DIR)/*.so"
 
-# Run
-run: $(BIN_NAME)
-	./$(BIN_NAME)
+# Run with default app
+run: $(BIN_NAME) $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR)/default.so
+	./$(BIN_NAME) --app ./$(APPS_DIR)/default.so
 
 # Debug build
 debug: CXXFLAGS += -g -O0 -DDEBUG
