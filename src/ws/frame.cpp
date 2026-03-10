@@ -1,7 +1,6 @@
 #include "frame.hpp"
 #include <cstring>
 #include <random>
-#include <iostream>
 
 namespace streaming {
 namespace ws {
@@ -18,15 +17,6 @@ std::optional<frame> frame_parser::parse(const uint8_t* data, size_t len) {
     
     // RSV bits indicate extensions - RSV1=0x40 for permessage-deflate
     f.rsv1 = (data[0] & 0x40) != 0;
-    bool rsv2 = (data[0] & 0x20) != 0;
-    bool rsv3 = (data[0] & 0x10) != 0;
-    
-    if (f.rsv1) {
-        std::cout << "[DEBUG] *** RSV1 SET - FRAME IS COMPRESSED (permessage-deflate) ***" << std::endl;
-    }
-    if (rsv2 || rsv3) {
-        std::cout << "[DEBUG] WARNING: RSV2/RSV3 set but not supported!" << std::endl;
-    }
     
     f.op = static_cast<opcode>(data[0] & 0x0F);
     
@@ -62,50 +52,15 @@ std::optional<frame> frame_parser::parse(const uint8_t* data, size_t len) {
     
     // Check if complete frame is available
     if (len < header_size + payload_len) {
-        std::cout << "[DEBUG] parse: NEED MORE DATA - len=" << len
-                  << ", header_size=" << header_size
-                  << ", payload_len=" << payload_len
-                  << ", need=" << (header_size + payload_len) << std::endl;
         return std::nullopt;
     }
-    
-    std::cout << "[DEBUG] parse: header_size=" << header_size
-              << ", payload_len=" << payload_len
-              << ", mask=" << f.mask
-              << ", total_len=" << len << std::endl;
-    
-    // Debug: log raw bytes for troubleshooting frame parsing issues
-    std::cout << "[DEBUG] parse: Raw bytes at offset 0: ";
-    for (size_t i = 0; i < std::min(len, (size_t)20); ++i) {
-        printf("%02X ", data[i]);
-    }
-    std::cout << std::endl;
-    
-    std::cout << "[DEBUG] parse: Raw bytes at header_size (" << header_size << "): ";
-    for (size_t i = header_size; i < std::min(len, header_size + std::min(payload_len, (uint64_t)20)); ++i) {
-        printf("%02X ", data[i]);
-    }
-    std::cout << std::endl;
     
     f.payload_len = payload_len;
     f.payload.assign(data + header_size, data + header_size + payload_len);
     
     // Unmask payload - client frames must be unmasked before processing
     if (f.mask) {
-        std::cout << "[DEBUG] parse: Applying mask 0x" << std::hex << f.masking_key << std::dec << std::endl;
-        std::cout << "[DEBUG] parse: Payload BEFORE unmask: ";
-        for (size_t i = 0; i < std::min(f.payload.size(), (size_t)20); ++i) {
-            printf("%02X ", f.payload[i]);
-        }
-        std::cout << std::endl;
-        
         apply_mask(f.payload.data(), f.payload.size(), f.masking_key);
-        
-        std::cout << "[DEBUG] parse: Payload AFTER unmask: ";
-        for (size_t i = 0; i < std::min(f.payload.size(), (size_t)20); ++i) {
-            printf("%02X ", f.payload[i]);
-        }
-        std::cout << std::endl;
     }
     
     // Decompression handled in connection::handle_frame() to maintain persistent zlib context

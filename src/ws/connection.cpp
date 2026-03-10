@@ -112,7 +112,6 @@ std::string create_handshake_response(const std::string& accept_key, bool enable
     if (enable_compression) {
         // client_no_context_takeout prevents compression state mismatch
         oss << "Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover\r\n";
-        std::cout << "[DEBUG] *** HANDSHAKE RESPONSE: permessage-deflate; client_no_context_takeover ***" << std::endl;
     }
     oss << "\r\n";
     return oss.str();
@@ -193,18 +192,9 @@ void connection::do_handshake() {
 }
 
 bool connection::perform_handshake(const std::string& request_data) {
-    std::cout << "[DEBUG] === HANDSHAKE REQUEST ===" << std::endl;
-    std::cout << "[DEBUG] Raw request:\n" << request_data << std::endl;
-    
     auto req = parse_handshake_request(request_data);
     if (!req) {
-        std::cout << "[DEBUG] FAILED to parse handshake request!" << std::endl;
         return false;
-    }
-    
-    std::cout << "[DEBUG] Parsed headers:" << std::endl;
-    for (const auto& h : req->headers) {
-        std::cout << "[DEBUG]   " << h.first << ": " << h.second << std::endl;
     }
     
     auto upgrade_it = req->headers.find("upgrade");
@@ -216,10 +206,7 @@ bool connection::perform_handshake(const std::string& request_data) {
     if (ws_extensions_it != req->headers.end()) {
         std::string ext_value = to_lower(ws_extensions_it->second);
         if (ext_value.find("permessage-deflate") != std::string::npos) {
-            std::cout << "[DEBUG] *** BROWSER REQUESTS COMPRESSION: permessage-deflate - ACCEPTING ***" << std::endl;
             enable_compression = true;
-        } else {
-            std::cout << "[DEBUG] *** BROWSER REQUESTS EXTENSION: " << ws_extensions_it->second << " - NOT SUPPORTED ***" << std::endl;
         }
     }
     
@@ -293,11 +280,6 @@ void connection::handle_read(std::error_code ec, size_t bytes_transferred) {
 }
 
 void connection::handle_frame(const frame& f) {
-    std::cout << "[DEBUG] handle_frame: op=" << static_cast<int>(f.op)
-              << ", fin=" << f.fin
-              << ", rsv1=" << f.rsv1
-              << ", payload_len=" << f.payload_len << std::endl;
-    
     switch (f.op) {
         case opcode::text: {
             std::vector<uint8_t> payload = f.payload;
@@ -306,30 +288,20 @@ void connection::handle_frame(const frame& f) {
             }
             
             std::string message(payload.begin(), payload.end());
-            std::cout << "[DEBUG] Text message received: " << message << std::endl;
             if (message_handler_) {
                 message_handler_(shared_from_this(), message);
-            } else {
-                std::cout << "[DEBUG] WARNING: message_handler_ is NULL!" << std::endl;
             }
             break;
         }
         
         case opcode::binary: {
-            std::cout << "[DEBUG] Binary message received, size=" << f.payload_len
-                      << ", rsv1=" << f.rsv1 << std::endl;
-            
             std::vector<uint8_t> payload = f.payload;
             if (f.rsv1 && f.payload_len > 0) {
-                std::cout << "[DEBUG] Binary frame is compressed (RSV1=1), decompressing..." << std::endl;
                 payload = decompress_frame(f.payload.data(), f.payload.size());
-                std::cout << "[DEBUG] Decompressed binary payload size: " << payload.size() << std::endl;
             }
             
             if (binary_handler_) {
                 binary_handler_(shared_from_this(), payload);
-            } else {
-                std::cout << "[DEBUG] WARNING: binary_handler_ is NULL!" << std::endl;
             }
             break;
         }
@@ -385,7 +357,6 @@ std::string connection::generate_session_id() {
 // ==================== Per-message Deflate ====================
 
 void connection::init_compression() {
-    std::cout << "[DEBUG] Initializing permessage-deflate decompression context" << std::endl;
     inflate_stream_.zalloc = Z_NULL;
     inflate_stream_.zfree = Z_NULL;
     inflate_stream_.opaque = Z_NULL;
@@ -393,18 +364,15 @@ void connection::init_compression() {
     // -15 = raw deflate without zlib/gzip header (WebSocket permessage-deflate requirement)
     int ret = inflateInit2(&inflate_stream_, -15);
     if (ret != Z_OK) {
-        std::cout << "[DEBUG] inflateInit2 failed: " << ret << std::endl;
         compression_enabled_ = false;
         return;
     }
     
     compression_enabled_ = true;
-    std::cout << "[DEBUG] permessage-deflate initialized successfully" << std::endl;
 }
 
 void connection::cleanup_compression() {
     if (compression_enabled_) {
-        std::cout << "[DEBUG] Cleaning up permessage-deflate context" << std::endl;
         inflateEnd(&inflate_stream_);
         compression_enabled_ = false;
     }
@@ -412,38 +380,11 @@ void connection::cleanup_compression() {
 
 std::vector<uint8_t> connection::decompress_frame(const uint8_t* data, size_t len) {
     if (!compression_enabled_) {
-        std::cout << "[DEBUG] Compression not enabled, returning raw data" << std::endl;
         return std::vector<uint8_t>(data, data + len);
     }
     
-    std::cout << "[DEBUG] ========== DECOMPRESSING FRAME ==========" << std::endl;
-    std::cout << "[DEBUG] Compressed payload size: " << len << std::endl;
-    
-    std::cout << "[DEBUG] Compressed payload (hex): ";
-    for (size_t i = 0; i < len && i < 100; ++i) {
-        printf("%02X ", data[i]);
-    }
-    std::cout << std::endl;
-    
-    if (len >= 4) {
-        std::cout << "[DEBUG] Last 4 bytes: "
-                  << std::hex << (int)data[len-4] << " "
-                  << (int)data[len-3] << " "
-                  << (int)data[len-2] << " "
-                  << (int)data[len-1] << std::dec << std::endl;
-        
-        if (data[len-4] == 0x00 && data[len-3] == 0x00 &&
-            data[len-2] == 0xFF && data[len-1] == 0xFF) {
-            std::cout << "[DEBUG] ✓ Suffix 0x00 0x00 0xFF 0xFF FOUND (deflate terminator)" << std::endl;
-        } else {
-            std::cout << "[DEBUG] ✗ Suffix 0x00 0x00 0xFF 0xFF NOT FOUND!" << std::endl;
-        }
-    }
-    
     // inflateReset clears state between messages - prevents "invalid distance too far back" errors
-    std::cout << "[DEBUG] Calling inflateReset()..." << std::endl;
-    int reset_ret = inflateReset(&inflate_stream_);
-    std::cout << "[DEBUG] inflateReset() returned: " << reset_ret << std::endl;
+    inflateReset(&inflate_stream_);
     
     inflate_stream_.next_in = const_cast<uint8_t*>(data);
     inflate_stream_.avail_in = len;
@@ -451,26 +392,13 @@ std::vector<uint8_t> connection::decompress_frame(const uint8_t* data, size_t le
     std::vector<uint8_t> output;
     uint8_t buffer[4096];
     
-    int inflate_iteration = 0;
     do {
-        inflate_iteration++;
         inflate_stream_.next_out = buffer;
         inflate_stream_.avail_out = sizeof(buffer);
         
-        std::cout << "[DEBUG] inflate() iteration " << inflate_iteration
-                  << ", avail_in=" << inflate_stream_.avail_in << std::endl;
-        
         int ret = inflate(&inflate_stream_, Z_SYNC_FLUSH);
         
-        std::cout << "[DEBUG] inflate() returned: " << ret;
-        if (ret == Z_OK) std::cout << " (Z_OK)";
-        else if (ret == Z_STREAM_END) std::cout << " (Z_STREAM_END)";
-        else if (ret == Z_DATA_ERROR) std::cout << " (Z_DATA_ERROR)";
-        else if (ret == Z_BUF_ERROR) std::cout << " (Z_BUF_ERROR)";
-        std::cout << " msg: " << (inflate_stream_.msg ? inflate_stream_.msg : "null") << std::endl;
-        
         if (ret != Z_OK && ret != Z_STREAM_END) {
-            std::cout << "[DEBUG] ✗ inflate FAILED! Error: " << ret << " (" << inflate_stream_.msg << ")" << std::endl;
             inflateReset(&inflate_stream_);
             return std::vector<uint8_t>(data, data + len);
         }
@@ -480,9 +408,6 @@ std::vector<uint8_t> connection::decompress_frame(const uint8_t* data, size_t le
         
     } while (inflate_stream_.avail_out == 0);
     
-    std::cout << "[DEBUG] ✓ Decompressed successfully! Size: " << output.size() << std::endl;
-    std::cout << "[DEBUG] Decompressed text: " << std::string(output.begin(), output.end()) << std::endl;
-    std::cout << "[DEBUG] ===========================================" << std::endl;
     return output;
 }
 

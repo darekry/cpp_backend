@@ -219,17 +219,4 @@ size_t BinaryReader::size() const {
     return size_;
 }
 
-// Static helper methods
-uint16_t BinaryReader::be16toh(uint16_t val) {
-    return ::be16toh(val);
-}
-
-uint32_t BinaryReader::be32toh(uint32_t val) {
-    return ::be32toh(val);
-}
-
-int32_t BinaryReader::be32toh(int32_t val) {
-    return static_cast<int32_t>(::be32toh(static_cast<uint32_t>(val)));
-}
-
 } // namespace streaming

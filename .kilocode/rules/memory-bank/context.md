@@ -1,7 +1,7 @@
 # Context: Streaming Frontend Framework
 
 ## Aktualny Stan
-🟢 **Architektura .so** - Projekt używa dynamicznie ładowanych aplikacji .so.
+🟢 **Code Debloat zakończony** - projekt oczyszczony z martwego kodu.
 
 ## Struktura Projektu
 ```
@@ -13,15 +13,23 @@ cpp_backend/
 │   ├── app/                  # Infrastruktura ładowania .so
 │   ├── apps/                 # Kod źródłowy aplikacji (default_app.cpp)
 │   ├── ws/                   # WebSocket
-│   ├── binary/               # Binary protocol
+│   ├── binary/               # Binary protocol (+ user_action.hpp)
 │   ├── ui/                   # UI elements
-│   └── components/           # Component model
+│   └── components/           # Component model (tylko .hpp)
 ```
 
 ## Ostatnie Zmiany
-- 2026-03-10: **Code Debloat** - usunięto `src/demo/` (6 plików), oczyszczono `component.cpp/hpp`, usunięto zależność cJSON
+- 2026-03-10: **Code Debloat Część 2**:
+  - Usunięto `src/components/component.cpp` (martwy plik)
+  - Usunięto debug `std::cout` z `connection.cpp` i `frame.cpp`
+  - Usunięto martwe metody `be16toh/be32toh/htobe16/htobe32` z binary_reader/binary_writer
+  - Utworzono `src/binary/user_action.hpp` - przeniesiono `UserAction` i `parse_binary_user_action()`
+  - Zaktualizowano `main.cpp` - używa nowego `user_action.hpp`
+- 2026-03-10: **Code Debloat Część 1**:
+  - Usunięto `src/demo/` (6 plików)
+  - Oczyszczono `component.cpp/hpp`
+  - Usunięto zależność cJSON
 - 2026-03-10: Architektura .so - aplikacje jako osobne biblioteki
-- `src/apps/default_app.cpp` - domyślna aplikacja (counter + echo)
 
 ## CLI
 ```bash
@@ -31,5 +39,5 @@ cpp_backend/
 ```
 
 ## Następne Kroki
-1. Test: `make && ./streaming_server`
+1. Test: `./streaming_server`
 2. Browser: `public/bootstrap-binary.html`

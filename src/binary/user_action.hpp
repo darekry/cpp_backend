@@ -1,0 +1,63 @@
+#ifndef BINARY_USER_ACTION_HPP
+#define BINARY_USER_ACTION_HPP
+
+#include "binary_reader.hpp"
+#include "binary_types.hpp"
+#include <string>
+#include <vector>
+#include <cstdint>
+
+namespace streaming {
+
+// User action data parsed from binary USER_ACTION message
+struct UserAction {
+    std::string component_id;
+    std::string action;
+    std::string data_value;  // Extracted "value" from data map for input events
+};
+
+// Parse binary USER_ACTION message
+inline UserAction parse_binary_user_action(const uint8_t* data, size_t len) {
+    UserAction result;
+    
+    try {
+        BinaryReader reader(data, len);
+        
+        // Skip header (8 bytes)
+        reader.read_uint8();  // version
+        reader.read_uint8();  // msg_type
+        reader.read_uint8();  // flags
+        reader.read_uint8();  // reserved
+        reader.read_uint32(); // payload_len
+        
+        // Read payload
+        result.component_id = reader.read_string();
+        result.action = reader.read_string();
+        
+        // Read data map and extract "value" key if present
+        auto data_map = reader.read_map();
+        if (data_map.count("value") > 0) {
+            // Get the value - it's stored as a variant in .data field
+            const auto& val = data_map["value"];
+            if (std::holds_alternative<std::string>(val.data)) {
+                result.data_value = std::get<std::string>(val.data);
+            } else if (std::holds_alternative<int32_t>(val.data)) {
+                result.data_value = std::to_string(std::get<int32_t>(val.data));
+            } else if (std::holds_alternative<uint32_t>(val.data)) {
+                result.data_value = std::to_string(std::get<uint32_t>(val.data));
+            } else if (std::holds_alternative<double>(val.data)) {
+                result.data_value = std::to_string(std::get<double>(val.data));
+            } else if (std::holds_alternative<bool>(val.data)) {
+                result.data_value = std::get<bool>(val.data) ? "true" : "false";
+            }
+        }
+    } catch (const std::exception& e) {
+        // Return empty result on error
+    }
+    
+    return result;
+}
+
+} // namespace streaming
+
+#endif // BINARY_USER_ACTION_HPP

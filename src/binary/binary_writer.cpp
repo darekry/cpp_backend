@@ -260,17 +260,4 @@ void BinaryWriter::clear() {
     buffer_.clear();
 }
 
-// Static helper methods
-uint16_t BinaryWriter::htobe16(uint16_t val) {
-    return ::htobe16(val);
-}
-
-uint32_t BinaryWriter::htobe32(uint32_t val) {
-    return ::htobe32(val);
-}
-
-int32_t BinaryWriter::htobe32(int32_t val) {
-    return static_cast<int32_t>(::htobe32(static_cast<uint32_t>(val)));
-}
-
 } // namespace streaming
