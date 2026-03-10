@@ -1,7 +1,7 @@
 # Build artifacts
 build/
 *.o
-
+*.so
 # Executables
 streaming_server
 
