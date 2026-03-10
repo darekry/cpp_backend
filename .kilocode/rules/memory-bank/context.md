@@ -1,14 +1,16 @@
 # Context: Streaming Frontend Framework
 
 ## Aktualny Stan Projektu
-🟢 **Code review zakończony** - Wszystkie problemy naprawione, projekt gotowy do commit.
+🟢 **Refaktoryzacja ENUM-ów zakończona** - Magiczne liczby zastąpione czytelnymi stałymi.
 
 ## Ostatnie Zmiany
-- 2026-03-09: **Code review i naprawa 3 problemów**
-  1. **WARNING**: Naprawiono niespójność formatu UPDATE_COMPONENT w `src/main.cpp:145` - zmieniono `write_string("textContent")` na `write_uint8(0x01)` (field code)
-  2. **WARNING**: Dodano `set_close_handler` w `src/main.cpp` do czyszczenia map sesji (`session_states`, `session_binary_mode`, `session_binary_ready`) przy rozłączeniu klienta
-  3. **SUGGESTION**: Utworzono `src/binary/message_builders.hpp` z funkcjami `build_load_component()` i `build_update_component_text()`, usunięto duplikację kodu w `counter_demo.cpp` i `echo_demo.cpp`
-  - **Weryfikacja**: Projekt przebudowany pomyślnie (tylko warningi o nieużywanych parametrach)
+- 2026-03-09: **Użycie ENUM-ów dla protokołu binarnego**
+  - Plik `src/binary/binary_types.hpp` już zawierał wszystkie potrzebne definicje ENUM-ów
+  - Zaktualizowano `src/main.cpp` - dodano `#include "binary/binary_types.hpp"` i użyto ENUM-ów:
+    - `MsgType::USER_ACTION` zamiast `0x07`
+    - `MsgType::BINARY_MODE_READY` zamiast `0x10`
+  - Plik `src/binary/message_builders.hpp` już używał ENUM-ów (brak zmian)
+  - **Weryfikacja**: Projekt przebudowany pomyślnie
 
 ## Architektura Second-Stage Bootstrap
 ```

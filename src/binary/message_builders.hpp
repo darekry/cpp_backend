@@ -3,6 +3,7 @@
 
 #include "../components/component.hpp"
 #include "binary_writer.hpp"
+#include "binary_types.hpp"
 #include <string>
 #include <vector>
 
@@ -27,7 +28,7 @@ inline std::vector<uint8_t> build_load_component(const components::component& co
     payload.write_uint16(static_cast<uint16_t>(comp.attributes.size()));
     for (const auto& [key, value] : comp.attributes) {
         payload.write_string(key);
-        payload.write_uint8(0x01);  // STRING type
+        payload.write_uint8(static_cast<uint8_t>(ValueType::STRING));  // STRING type
         payload.write_string(value);
     }
     
@@ -38,10 +39,10 @@ inline std::vector<uint8_t> build_load_component(const components::component& co
     BinaryWriter message;
     
     // Header (8 bytes)
-    message.write_uint8(0x01);  // version
-    message.write_uint8(0x02);  // LOAD_COMPONENT
-    message.write_uint8(0x00);  // flags
-    message.write_uint8(0x00);  // reserved
+    message.write_uint8(BINARY_PROTOCOL_VERSION);                        // version
+    message.write_uint8(static_cast<uint8_t>(MsgType::LOAD_COMPONENT));  // msg_type
+    message.write_uint8(static_cast<uint8_t>(Flags::NONE));              // flags
+    message.write_uint8(0x00);                                            // reserved
     message.write_uint32(static_cast<uint32_t>(payload.size()));
     
     // Append payload
@@ -54,7 +55,7 @@ inline std::vector<uint8_t> build_load_component(const components::component& co
 }
 
 // Build binary UPDATE_COMPONENT message for text content update
-// Uses field code 0x01 (TEXT_CONTENT) per binary-protocol.md section 5.4
+// Uses UpdateField::TEXT_CONTENT per binary-protocol.md section 5.4
 inline std::vector<uint8_t> build_update_component_text(const std::string& id, const std::string& text_content) {
     BinaryWriter payload;
     
@@ -63,16 +64,16 @@ inline std::vector<uint8_t> build_update_component_text(const std::string& id, c
     
     // Updates map (1 entry)
     payload.write_uint16(1);
-    payload.write_uint8(0x01);     // TEXT_CONTENT field code (not string!)
-    payload.write_uint8(0x01);     // STRING type
+    payload.write_uint8(static_cast<uint8_t>(UpdateField::TEXT_CONTENT));  // TEXT_CONTENT field code
+    payload.write_uint8(static_cast<uint8_t>(ValueType::STRING));          // STRING type
     payload.write_string(text_content);
     
     // Build complete message
     BinaryWriter message;
-    message.write_uint8(0x01);  // version
-    message.write_uint8(0x03);  // UPDATE_COMPONENT
-    message.write_uint8(0x00);  // flags
-    message.write_uint8(0x00);  // reserved
+    message.write_uint8(BINARY_PROTOCOL_VERSION);                           // version
+    message.write_uint8(static_cast<uint8_t>(MsgType::UPDATE_COMPONENT));   // msg_type
+    message.write_uint8(static_cast<uint8_t>(Flags::NONE));                 // flags
+    message.write_uint8(0x00);                                               // reserved
     message.write_uint32(static_cast<uint32_t>(payload.size()));
     
     const auto& payload_data = payload.get_buffer();

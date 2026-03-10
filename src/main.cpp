@@ -6,6 +6,7 @@
 #include "demo/echo_demo.hpp"
 #include "binary/binary_writer.hpp"
 #include "binary/binary_reader.hpp"
+#include "binary/binary_types.hpp"
 #include "generated/binary_client_js.hpp"
 
 #include <iostream>
@@ -107,7 +108,7 @@ std::vector<uint8_t> build_load_component_binary(const components::component& co
     payload.write_uint16(static_cast<uint16_t>(comp.attributes.size()));
     for (const auto& [key, value] : comp.attributes) {
         payload.write_string(key);
-        payload.write_uint8(0x01);  // STRING type
+        payload.write_uint8(static_cast<uint8_t>(ValueType::STRING));  // STRING type
         payload.write_string(value);
     }
     
@@ -118,10 +119,10 @@ std::vector<uint8_t> build_load_component_binary(const components::component& co
     BinaryWriter message;
     
     // Header (8 bytes)
-    message.write_uint8(0x01);  // version
-    message.write_uint8(0x02);  // LOAD_COMPONENT
-    message.write_uint8(0x00);  // flags
-    message.write_uint8(0x00);  // reserved
+    message.write_uint8(BINARY_PROTOCOL_VERSION);                        // version
+    message.write_uint8(static_cast<uint8_t>(MsgType::LOAD_COMPONENT));  // msg_type
+    message.write_uint8(static_cast<uint8_t>(Flags::NONE));              // flags
+    message.write_uint8(0x00);                                            // reserved
     message.write_uint32(static_cast<uint32_t>(payload.size()));
     
     // Append payload
@@ -142,16 +143,16 @@ std::vector<uint8_t> build_update_component_text(const std::string& id, const st
     
     // Updates map (1 entry)
     payload.write_uint16(1);
-    payload.write_uint8(0x01);     // TEXT_CONTENT field code (per binary-protocol.md section 5.4)
-    payload.write_uint8(0x01);     // STRING type
+    payload.write_uint8(static_cast<uint8_t>(UpdateField::TEXT_CONTENT));  // TEXT_CONTENT field code
+    payload.write_uint8(static_cast<uint8_t>(ValueType::STRING));          // STRING type
     payload.write_string(text_content);
     
     // Build complete message
     BinaryWriter message;
-    message.write_uint8(0x01);  // version
-    message.write_uint8(0x03);  // UPDATE_COMPONENT
-    message.write_uint8(0x00);  // flags
-    message.write_uint8(0x00);  // reserved
+    message.write_uint8(BINARY_PROTOCOL_VERSION);                            // version
+    message.write_uint8(static_cast<uint8_t>(MsgType::UPDATE_COMPONENT));    // msg_type
+    message.write_uint8(static_cast<uint8_t>(Flags::NONE));                  // flags
+    message.write_uint8(0x00);                                                // reserved
     message.write_uint32(static_cast<uint32_t>(payload.size()));
     
     const auto& payload_data = payload.get_buffer();
@@ -334,7 +335,7 @@ int main() {
                     const uint8_t* binary_data = reinterpret_cast<const uint8_t*>(data.data());
                     uint8_t msg_type = binary_data[1];  // Second byte is message type
                     
-                    if (msg_type == 0x07) {  // USER_ACTION
+                    if (msg_type == static_cast<uint8_t>(MsgType::USER_ACTION)) {  // USER_ACTION
                         auto action = parse_binary_user_action(binary_data, data.size());
                         std::cout << "[DEBUG] Binary USER_ACTION: component='" << action.component_id
                                   << "', action='" << action.action << "'" << std::endl;
@@ -364,8 +365,8 @@ int main() {
                 
                 uint8_t msg_type = data[1];  // Second byte is message type
                 
-                // Handle BINARY_MODE_READY (0x10) - client signals it's ready for binary messages
-                if (msg_type == 0x10) {
+                // Handle BINARY_MODE_READY - client signals it's ready for binary messages
+                if (msg_type == static_cast<uint8_t>(MsgType::BINARY_MODE_READY)) {
                     std::cout << "[BINARY_MODE_READY] Received from session " << session_id << std::endl;
                     
                     // Mark session as binary mode and ready
@@ -389,7 +390,7 @@ int main() {
                     return;
                 }
                 
-                if (msg_type == 0x07) {  // USER_ACTION
+                if (msg_type == static_cast<uint8_t>(MsgType::USER_ACTION)) {  // USER_ACTION
                     auto action = parse_binary_user_action(data.data(), data.size());
                     std::cout << "[DEBUG] Binary USER_ACTION: component='" << action.component_id
                               << "', action='" << action.action << "'" << std::endl;

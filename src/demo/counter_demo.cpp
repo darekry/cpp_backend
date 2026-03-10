@@ -1,6 +1,6 @@
 #include "counter_demo.hpp"
-#include "../components/component.hpp"
-#include "../binary/message_builders.hpp"
+#include "../ui/element.hpp"
+#include "../ui/update.hpp"
 #include <iostream>
 
 namespace streaming {
@@ -11,34 +11,34 @@ std::string counter_demo::name() const {
 }
 
 void counter_demo::init_ui(std::shared_ptr<ws::connection> conn, demo_state& state) {
-    // Container attaches to 'app' - the root element defined in bootstrap.html
-    components::component container("container", "div");
-    container.parent_id = "app";
-    container.classes.push_back("container");
-    container.style = "padding: 20px; text-align: center;";
-    conn->send_binary(binary::build_load_component(container));
+    // Container - root element attached to 'app'
+    ui::elements::div("container")
+        .parent("app")
+        .class_("container")
+        .style("padding: 20px; text-align: center;")
+        .send(conn);
     
-    // Title component - static content, no event binding needed
-    components::component title("title", "h1");
-    title.parent_id = "container";
-    title.text_content = "Counter Demo";
-    conn->send_binary(binary::build_load_component(title));
+    // Title - static heading
+    ui::elements::h1("title")
+        .parent("container")
+        .text("Counter Demo")
+        .send(conn);
     
-    // Description with styling - demonstrates inline styles for dynamic values
-    components::component desc("desc", "p");
-    desc.parent_id = "container";
-    desc.text_content = "Click the button to increment the counter!";
-    desc.style = "margin: 10px 0; color: #666;";
-    conn->send_binary(binary::build_load_component(desc));
+    // Description paragraph with styling
+    ui::elements::p("desc")
+        .parent("container")
+        .text("Click the button to increment the counter!")
+        .style("margin: 10px 0; color: #666;")
+        .send(conn);
     
-    // Button with state-dependent text - shows server-side state rendering
-    components::component btn("counter-btn", "button");
-    btn.parent_id = "container";
-    btn.classes.push_back("btn");
-    btn.events.push_back("click");  // Register click event
-    btn.text_content = "Count: " + std::to_string(state.counter);
-    btn.style = "padding: 12px 24px; font-size: 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;";
-    conn->send_binary(binary::build_load_component(btn));
+    // Counter button with click event
+    ui::elements::button("counter-btn")
+        .parent("container")
+        .class_("btn")
+        .text("Count: " + std::to_string(state.counter))
+        .style("padding: 12px 24px; font-size: 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;")
+        .on("click")
+        .send(conn);
     
     std::cout << "[BINARY] Counter demo UI initialized" << std::endl;
 }
@@ -50,13 +50,12 @@ void counter_demo::handle_action(
     const std::string& action,
     const std::string& data
 ) {
-    // Route by component_id - allows multiple interactive elements per demo
+    // Route by component_id
     if (action == "click" && component_id == "counter-btn") {
         state.counter++;
         
-        // Delta update - only send changed properties, not full component
-        auto msg = binary::build_update_component_text("counter-btn", "Count: " + std::to_string(state.counter));
-        conn->send_binary(msg);
+        // Delta update using fluent API
+        ui::update_text(conn, "counter-btn", "Count: " + std::to_string(state.counter));
         
         std::cout << "[BINARY] Counter: " << state.counter << std::endl;
     }

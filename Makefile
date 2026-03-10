@@ -39,7 +39,7 @@ $(JS_HEADER): $(JS_MINIFIED)
 
 # Create build directories
 $(BUILD_DIR):
-	mkdir -p $(BUILD_DIR)/ws $(BUILD_DIR)/components $(BUILD_DIR)/demo $(BUILD_DIR)/binary
+	mkdir -p $(BUILD_DIR)/ws $(BUILD_DIR)/components $(BUILD_DIR)/demo $(BUILD_DIR)/binary $(BUILD_DIR)/ui
 
 # Link
 $(BIN_NAME): $(OBJECTS)

@@ -1,6 +1,6 @@
 #include "echo_demo.hpp"
-#include "../components/component.hpp"
-#include "../binary/message_builders.hpp"
+#include "../ui/element.hpp"
+#include "../ui/update.hpp"
 #include <iostream>
 
 namespace streaming {
@@ -11,43 +11,43 @@ std::string echo_demo::name() const {
 }
 
 void echo_demo::init_ui(std::shared_ptr<ws::connection> conn, demo_state& state) {
-    // Container attaches to 'app' - the root element defined in bootstrap.html
-    components::component container("container", "div");
-    container.parent_id = "app";
-    container.classes.push_back("container");
-    container.style = "padding: 20px; text-align: center;";
-    conn->send_binary(binary::build_load_component(container));
+    // Container - root element attached to 'app'
+    ui::elements::div("container")
+        .parent("app")
+        .class_("container")
+        .style("padding: 20px; text-align: center;")
+        .send(conn);
     
-    // Title component - static content, no event binding needed
-    components::component title("title", "h1");
-    title.parent_id = "container";
-    title.text_content = "Echo Demo";
-    conn->send_binary(binary::build_load_component(title));
+    // Title - static heading
+    ui::elements::h1("title")
+        .parent("container")
+        .text("Echo Demo")
+        .send(conn);
     
-    // Description with styling - demonstrates inline styles for dynamic values
-    components::component desc("desc", "p");
-    desc.parent_id = "container";
-    desc.text_content = "Type something in the input field below:";
-    desc.style = "margin: 10px 0; color: #666;";
-    conn->send_binary(binary::build_load_component(desc));
+    // Description paragraph with styling
+    ui::elements::p("desc")
+        .parent("container")
+        .text("Type something in the input field below:")
+        .style("margin: 10px 0; color: #666;")
+        .send(conn);
     
     // Input field - demonstrates two-way binding via input events
-    components::component input("echo-input", "input");
-    input.parent_id = "container";
-    input.classes.push_back("input-field");
-    input.attributes["type"] = "text";
-    input.attributes["placeholder"] = "Type something...";
-    input.events.push_back("input");  // Register input event
-    input.style = "padding: 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 4px; width: 300px; margin: 10px 0;";
-    conn->send_binary(binary::build_load_component(input));
+    ui::elements::input("echo-input")
+        .parent("container")
+        .class_("input-field")
+        .attr("type", "text")
+        .attr("placeholder", "Type something...")
+        .style("padding: 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 4px; width: 300px; margin: 10px 0;")
+        .on("input")
+        .send(conn);
     
-    // Output div - receives updates on every keystroke for real-time feedback
-    components::component output("echo-output", "div");
-    output.parent_id = "container";
-    output.classes.push_back("output");
-    output.style = "margin-top: 20px; padding: 15px; background: #f5f5f5; border-radius: 4px; min-height: 24px;";
-    output.text_content = "You typed: ";
-    conn->send_binary(binary::build_load_component(output));
+    // Output div - receives updates on every keystroke
+    ui::elements::div("echo-output")
+        .parent("container")
+        .class_("output")
+        .style("margin-top: 20px; padding: 15px; background: #f5f5f5; border-radius: 4px; min-height: 24px;")
+        .text("You typed: ")
+        .send(conn);
     
     std::cout << "[BINARY] Echo demo UI initialized" << std::endl;
 }
@@ -59,7 +59,7 @@ void echo_demo::handle_action(
     const std::string& action,
     const std::string& data
 ) {
-    // Route by component_id - allows multiple interactive elements per demo
+    // Route by component_id
     if (action == "input" && component_id == "echo-input") {
         // For binary protocol, data is already the raw value (parsed from binary on connection level)
         // Or it could be JSON if still using JSON mode - handle both
@@ -79,9 +79,8 @@ void echo_demo::handle_action(
         
         state.last_input = value;
         
-        // Delta update - only send changed properties, not full component
-        auto msg = binary::build_update_component_text("echo-output", "You typed: " + value);
-        conn->send_binary(msg);
+        // Delta update using fluent API
+        ui::update_text(conn, "echo-output", "You typed: " + value);
         
         std::cout << "[BINARY] Echo: " << value << std::endl;
     }
