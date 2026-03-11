@@ -340,15 +340,32 @@ void connection::handle_frame(const frame& f) {
 
 void connection::send_frame(const frame& f) {
     auto data = frame_parser::serialize(f);
-    do_write(data);
+    
+    // Add to write queue
+    bool write_in_progress = !write_queue_.empty();
+    write_queue_.push_back(std::move(data));
+    
+    // If no write in progress, start writing
+    if (!write_in_progress) {
+        do_write();
+    }
 }
 
-void connection::do_write(const std::vector<uint8_t>& data) {
+void connection::do_write() {
     auto self = shared_from_this();
-    asio::async_write(socket_, asio::buffer(data),
+    asio::async_write(socket_, asio::buffer(write_queue_.front()),
         [this, self](std::error_code ec, std::size_t /*bytes*/) {
             if (ec) {
                 state_ = connection_state::closed;
+                return;
+            }
+            
+            // Remove sent message from queue
+            write_queue_.pop_front();
+            
+            // If queue not empty, continue writing
+            if (!write_queue_.empty()) {
+                do_write();
             }
         });
 }

@@ -82,7 +82,6 @@ static void handle_counter_action(app_context_t* ctx, default_state* s,
         s->counter++;
         // Send binary DATA_UPDATE with counter value (data_id = 0)
         app::send_data_update_int32(ctx, 0, s->counter);
-        std::cout << "[default_app] Counter: " << s->counter << " (via DATA_UPDATE)" << std::endl;
         
         // Execute script when counter reaches 10
         if (s->counter == 10) {

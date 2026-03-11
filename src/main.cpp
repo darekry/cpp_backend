@@ -62,22 +62,29 @@ std::string escape_json_string(const std::string& input) {
 
 // Build HELLO message with supportsBinary flag (JSON format for initial handshake)
 std::string build_hello_message(const std::string& session_id) {
-    return R"({"type":"HELLO","payload":{"sessionId":")" + session_id + 
+    return R"({"type":"HELLO","payload":{"sessionId":")" + session_id +
            R"(","version":"1.0.0","supportsBinary":true}})";
 }
 
+// Cached LOAD_JS_MODULE message - built once on startup
+static std::string g_cached_js_module;
+
 // Build LOAD_JS_MODULE message with embedded JS code (JSON format for initial handshake)
-std::string build_load_js_module_message() {
-    // Get JS code from generated header (no minification, directly from binary-client.js)
-    std::string js_code(reinterpret_cast<const char*>(public_js_binary_client_js),
-                        public_js_binary_client_js_len);
-    
-    // Escape for JSON
-    std::string escaped = escape_json_string(js_code);
-    
-    // Build JSON message
-    return R"({"type":"LOAD_JS_MODULE","payload":{"moduleId":"binary-client","version":"1.0.0","code":")" + 
-           escaped + R"("}})";
+// CACHED - builds once, reuses for all connections
+const std::string& get_load_js_module_message() {
+    if (g_cached_js_module.empty()) {
+        // Get JS code from generated header (no minification, directly from binary-client.js)
+        std::string js_code(reinterpret_cast<const char*>(public_js_binary_client_js),
+                            public_js_binary_client_js_len);
+        
+        // Escape for JSON
+        std::string escaped = escape_json_string(js_code);
+        
+        // Build JSON message
+        g_cached_js_module = R"({"type":"LOAD_JS_MODULE","payload":{"moduleId":"binary-client","version":"1.0.0","code":")" +
+                             escaped + R"("}})";
+    }
+    return g_cached_js_module;
 }
 
 int main(int argc, char* argv[]) {
@@ -198,8 +205,8 @@ int main(int argc, char* argv[]) {
             std::cout << "Sent HELLO with supportsBinary=true for session " << session_id << std::endl;
             
             // Send LOAD_JS_MODULE with binary client code (JSON mode - initial handshake only)
-            std::string js_module = build_load_js_module_message();
-            conn->send(js_module);
+            // Uses cached message - built once, reused for all connections
+            conn->send(get_load_js_module_message());
             std::cout << "Sent LOAD_JS_MODULE (" << public_js_binary_client_js_len << " bytes) for session " << session_id << std::endl;
             
             // DO NOT initialize app yet - wait for BINARY_MODE_READY from client

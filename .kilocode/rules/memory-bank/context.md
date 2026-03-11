@@ -1,13 +1,15 @@
 # Context: Streaming Frontend Framework
 
 ## Aktualny Stan
-🟢 **Code Debloat zakończony** - projekt oczyszczony z martwego kodu.
+🟢 **Benchmark utworzony i przetestowany**
 
 ## Struktura Projektu
 ```
 cpp_backend/
 ├── apps/default.so           # Skompilowana aplikacja domyślna
 ├── lib/libstreaming.so       # Współdzielona biblioteka
+├── benchmark/                # Skrypty do testowania wydajności
+│   └── benchmark.py          # Główny skrypt benchmark
 ├── src/
 │   ├── main.cpp              # Serwer (używa app_loader)
 │   ├── app/                  # Infrastruktura ładowania .so
@@ -19,6 +21,10 @@ cpp_backend/
 ```
 
 ## Ostatnie Zmiany
+- 2026-03-10: **Benchmark**:
+  - Utworzono `benchmark/benchmark.py` - skrypt do testowania wydajności
+  - Naprawiono race condition w `connection.cpp` (write queue dla ASIO)
+  - Wyniki: ~460 req/s, 0.06ms latencja (5 klientów)
 - 2026-03-10: **Code Debloat Część 2**:
   - Usunięto `src/components/component.cpp` (martwy plik)
   - Usunięto debug `std::cout` z `connection.cpp` i `frame.cpp`
@@ -38,6 +44,12 @@ cpp_backend/
 ./streaming_server --port 9000          # Inny port
 ```
 
+## Benchmark
+- **Lokalizacja**: `benchmark/benchmark.py`
+- **Funkcjonalności**: testowanie równoległych sesji, requestów/s, latencji, stress test
+- **Przykładowe użycie**: `python benchmark/benchmark.py --clients 10 --requests 100`
+- **Wyniki testu** (5 klientów, 10 requestów): 459.64 req/s, 0.06ms latencja
+
 ## Następne Kroki
-1. Test: `./streaming_server`
-2. Browser: `public/bootstrap-binary.html`
+1. Stress test: `python benchmark/benchmark.py --stress`
+2. Optymalizacja serwera na podstawie wyników

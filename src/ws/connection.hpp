@@ -6,6 +6,7 @@
 #include <string>
 #include <functional>
 #include <vector>
+#include <deque>
 #include "frame.hpp"
 #include <zlib.h>
 
@@ -69,7 +70,7 @@ private:
     void handle_frame(const frame& f);
     
     // Async write with queue for backpressure
-    void do_write(const std::vector<uint8_t>& data);
+    void do_write();
     
     // Frame serialization and send
     void send_frame(const frame& f);
@@ -84,6 +85,9 @@ private:
     // Separate buffers for partial reads and frame assembly
     std::vector<uint8_t> read_buffer_;
     std::vector<uint8_t> frame_buffer_;
+    
+    // Write queue for async write serialization (prevents frame interleaving)
+    std::deque<std::vector<uint8_t>> write_queue_;
     
     message_handler message_handler_;
     binary_handler binary_handler_;
