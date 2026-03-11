@@ -18,7 +18,7 @@ constexpr int CONNECTION_TIMEOUT = 30;     // Seconds before dropping unresponsi
 constexpr int KEEPALIVE_INTERVAL = 10;     // Ping interval to detect dead connections
 
 // Protocol version for client compatibility checking
-const std::string PROTOCOL_VERSION = "1.0.0";
+constexpr const char* PROTOCOL_VERSION = "1.0.0";
 
 } // namespace streaming
 

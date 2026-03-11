@@ -8,17 +8,17 @@ namespace ui {
 // Element Implementation
 // ============================================================================
 
-element::element(const std::string& id, const std::string& tag)
+element::element(std::string_view id, std::string_view tag)
     : comp_(id, tag) {
 }
 
-element& element::parent(const std::string& parent_id) {
+element& element::parent(std::string_view parent_id) {
     comp_.parent_id = parent_id;
     return *this;
 }
 
-element& element::class_(const std::string& class_name) {
-    comp_.classes.push_back(class_name);
+element& element::class_(std::string_view class_name) {
+    comp_.classes.push_back(std::string(class_name));
     return *this;
 }
 
@@ -29,28 +29,28 @@ element& element::classes(std::initializer_list<std::string> class_list) {
     return *this;
 }
 
-element& element::text(const std::string& content) {
+element& element::text(std::string_view content) {
     comp_.text_content = content;
     return *this;
 }
 
-element& element::style(const std::string& style_str) {
+element& element::style(std::string_view style_str) {
     comp_.style = style_str;
     return *this;
 }
 
-element& element::html(const std::string& html_content) {
+element& element::html(std::string_view html_content) {
     comp_.inner_html = html_content;
     return *this;
 }
 
-element& element::attr(const std::string& key, const std::string& value) {
-    comp_.attributes[key] = value;
+element& element::attr(std::string_view key, std::string_view value) {
+    comp_.attributes[std::string(key)] = value;
     return *this;
 }
 
-element& element::on(const std::string& event_type) {
-    comp_.events.push_back(event_type);
+element& element::on(std::string_view event_type) {
+    comp_.events.push_back(std::string(event_type));
     return *this;
 }
 

@@ -1,7 +1,7 @@
 # Context: Streaming Frontend Framework
 
 ## Aktualny Stan
-🟢 **Benchmark utworzony i przetestowany**
+🟢 **Optymalizacja C++ zakończona (21 000 req/s, 45x wzrost)**
 
 ## Struktura Projektu
 ```
@@ -21,6 +21,19 @@ cpp_backend/
 ```
 
 ## Ostatnie Zmiany
+- 2026-03-11: **Optymalizacja C++ (audyt wydajności)**:
+  - Podniesienie standardu C++17 → C++23
+  - Dodanie LTO (Link Time Optimization) dla executable
+  - Rozdzielenie flag: PIC tylko dla bibliotek .so, LTO tylko dla executable
+  - `std::string_view` zamiast `const std::string&` w parametrach
+  - `constexpr` dla stałych compile-time (PROTOCOL_VERSION)
+  - `noexcept` dla metod które nie rzucają wyjątków
+  - **Wynik: 21 000 req/s (45x wzrost z ~460 req/s)**
+- 2026-03-11: **Minifikacja JS**:
+  - Utworzono `scripts/minify.js` - skrypt minifikacji z użyciem Bun
+  - Dodano target `minify` w Makefile
+  - Zmieniono ścieżkę w `main.cpp` na `public/js/min/binary-client.min.js`
+  - Redukcja rozmiaru: 24 907 → 11 823 bajtów (52.6%)
 - 2026-03-10: **Benchmark**:
   - Utworzono `benchmark/benchmark.py` - skrypt do testowania wydajności
   - Naprawiono race condition w `connection.cpp` (write queue dla ASIO)

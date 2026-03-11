@@ -2,6 +2,7 @@
 #define COMPONENT_HPP
 
 #include <string>
+#include <string_view>
 #include <vector>
 #include <unordered_map>
 #include <memory>
@@ -22,7 +23,7 @@ struct component {
     std::vector<std::string> events;             // Event types to listen for (click, input, etc.)
     
     component() = default;
-    component(const std::string& id, const std::string& tag)
+    component(std::string_view id, std::string_view tag)
         : id(id), tag(tag) {}
 };
 

@@ -1,6 +1,17 @@
 CXX = clang++
-CXXFLAGS = -Wall -Wextra -std=c++17 -O2 -fPIC
+
+# Base flags for all builds
+CXXFLAGS_BASE = -Wall -Wextra -std=c++23 -O3 -march=native
+
+# Flags for executable (LTO enabled, no PIC needed)
+CXXFLAGS = $(CXXFLAGS_BASE) -flto
+
+# Flags for shared library objects (PIC required, no LTO)
+CXXFLAGS_SHARED = $(CXXFLAGS_BASE) -fPIC
+
+# Linker flags
 LDFLAGS = -lpthread -lssl -lcrypto -lz -ldl
+LDFLAGS_EXE = $(LDFLAGS) -flto
 
 # ASIO - header-only library
 ASIO_PATH ?= /usr/include
@@ -85,30 +96,46 @@ $(LIB_DIR):
 $(APPS_DIR):
 	mkdir -p $(APPS_DIR)
 
-# Link executable (no -lstreaming needed - server includes all code directly)
+# Link executable (LTO enabled)
 $(BIN_NAME): $(OBJECTS)
-	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
+	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS_EXE)
 	@echo "Build complete: $(BIN_NAME)"
 
-# Build shared library (all objects except main.cpp)
+# Build shared library (PIC, no LTO)
 $(LIB_DIR)/$(LIB_NAME): $(BUILD_DIR) $(LIB_DIR) $(LIB_OBJECTS)
 	$(CXX) -shared -o $@ $(LIB_OBJECTS) $(LDFLAGS)
 	@echo "Build complete: $@"
 
-# Build default app .so
+# Build default app .so (PIC, no LTO)
 $(APPS_DIR)/default.so: $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR) src/apps/default_app.cpp
-	$(CXX) -shared -fPIC -o $@ src/apps/default_app.cpp -L./$(LIB_DIR) -lstreaming -Wl,-rpath,'$$ORIGIN/../lib'
+	$(CXX) -shared $(CXXFLAGS_SHARED) -o $@ src/apps/default_app.cpp -L./$(LIB_DIR) -lstreaming -Wl,-rpath,'$$ORIGIN/../lib'
 	@echo "Build complete: $@"
 
-# Compile - main.o depends on generated header
+# Compile main.o (for executable - no PIC, with LTO)
 $(BUILD_DIR)/main.o: $(SRC_DIR)/main.cpp $(JS_HEADER)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-# Compile other files
-$(BUILD_DIR)/%.o: $(SRC_DIR)/%.cpp
+# Compile library objects (PIC, no LTO for .so compatibility)
+$(BUILD_DIR)/ws/%.o: $(SRC_DIR)/ws/%.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+	$(CXX) $(CXXFLAGS_SHARED) -c $< -o $@
+
+$(BUILD_DIR)/binary/%.o: $(SRC_DIR)/binary/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS_SHARED) -c $< -o $@
+
+$(BUILD_DIR)/ui/%.o: $(SRC_DIR)/ui/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS_SHARED) -c $< -o $@
+
+$(BUILD_DIR)/app/%.o: $(SRC_DIR)/app/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS_SHARED) -c $< -o $@
+
+$(BUILD_DIR)/components/%.o: $(SRC_DIR)/components/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS_SHARED) -c $< -o $@
 
 # Clean - removes all generated and build files
 clean:

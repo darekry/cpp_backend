@@ -121,13 +121,16 @@ struct Value {
     Value(std::nullptr_t) : type(ValueType::NULL_VAL), data(std::monostate{}) {}
     Value(const std::string& s) : type(ValueType::STRING), data(s) {}
     Value(std::string&& s) : type(ValueType::STRING), data(std::move(s)) {}
+    Value(std::string_view s) : type(ValueType::STRING), data(std::string(s)) {}
     Value(const char* s) : type(ValueType::STRING), data(std::string(s)) {}
     Value(int32_t v) : type(ValueType::INT32), data(v) {}
     Value(uint32_t v) : type(ValueType::UINT32), data(v) {}
     Value(double v) : type(ValueType::FLOAT64), data(v) {}
     Value(bool v) : type(ValueType::BOOL), data(v) {}
     Value(const std::vector<Value>& arr) : type(ValueType::ARRAY), data(arr) {}
+    Value(std::vector<Value>&& arr) : type(ValueType::ARRAY), data(std::move(arr)) {}
     Value(const std::map<std::string, Value>& map) : type(ValueType::MAP), data(map) {}
+    Value(std::map<std::string, Value>&& map) : type(ValueType::MAP), data(std::move(map)) {}
 };
 
 // Helper type for map values
