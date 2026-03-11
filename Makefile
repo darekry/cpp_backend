@@ -18,7 +18,12 @@ APPS_DIR = apps
 
 # Generated files
 JS_SOURCE = public/js/binary-client.js
+JS_MINIFIED = public/js/binary-client.min.js
 JS_HEADER = $(GENERATED_DIR)/binary_client_js.hpp
+
+# Use minified version for production builds
+# Set USE_MINIFIED=0 to use original JS (for debugging)
+USE_MINIFIED ?= 1
 
 # Find all source files (exclude apps/ and demo/)
 SOURCES = $(shell find $(SRC_DIR) -name '*.cpp' -not -path '$(SRC_DIR)/apps/*' -not -path '$(SRC_DIR)/demo/*')
@@ -31,17 +36,43 @@ LIB_OBJECTS = $(LIB_SOURCES:$(SRC_DIR)/%.cpp=$(BUILD_DIR)/%.o)
 # Default target - build everything
 all: generate $(BUILD_DIR) $(BIN_NAME) $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR)/default.so
 
-# Generate C++ header from JS using xxd -i (no minification)
+# Minify JS using Bun (run manually or as part of generate)
+minify: $(JS_MINIFIED)
+
+# Run Bun minification
+$(JS_MINIFIED): $(JS_SOURCE) scripts/minify.js
+	@echo "Minifying JS with Bun..."
+	@bun scripts/minify.js
+
+# Generate C++ header from JS
 generate: $(JS_HEADER)
 
-# Generate C++ header from JS source using xxd -i (no minification)
+# Generate C++ header from JS source using xxd -i
+# Uses minified version if USE_MINIFIED=1 (default), original otherwise
+# Adds aliases for consistent naming (public_js_binary_client_js) regardless of source
+ifeq ($(USE_MINIFIED),1)
+$(JS_HEADER): $(JS_MINIFIED)
+	@mkdir -p $(GENERATED_DIR)
+	@echo "Generating header from minified JS..."
+	xxd -i $(JS_MINIFIED) > $@.tmp
+	sed 's/unsigned char/constexpr unsigned char/' $@.tmp > $@
+	sed -i 's/unsigned int/constexpr unsigned int/' $@
+	@echo "" >> $@
+	@echo "// Aliases for consistent naming" >> $@
+	@echo "#define public_js_binary_client_js public_js_binary_client_min_js" >> $@
+	@echo "#define public_js_binary_client_js_len public_js_binary_client_min_js_len" >> $@
+	rm -f $@.tmp
+	@echo "Generated: $@ (from minified JS)"
+else
 $(JS_HEADER): $(JS_SOURCE)
 	@mkdir -p $(GENERATED_DIR)
+	@echo "Generating header from original JS (USE_MINIFIED=0)..."
 	xxd -i $< > $@.tmp
 	sed 's/unsigned char/constexpr unsigned char/' $@.tmp > $@
 	sed -i 's/unsigned int/constexpr unsigned int/' $@
 	rm -f $@.tmp
-	@echo "Generated: $@"
+	@echo "Generated: $@ (from original JS)"
+endif
 
 # Create build directories
 $(BUILD_DIR):
