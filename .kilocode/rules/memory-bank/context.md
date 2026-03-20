@@ -1,19 +1,23 @@
 # Context: Streaming Frontend Framework
 
 ## Aktualny Stan
-🟢 **Optymalizacja C++ zakończona (21 000 req/s, 45x wzrost)**
+🟢 **Aplikacja Chat zaimplementowana i gotowa do testów**
 
 ## Struktura Projektu
 ```
 cpp_backend/
-├── apps/default.so           # Skompilowana aplikacja domyślna
+├── apps/
+│   ├── default.so            # Domyślna aplikacja (counter + echo)
+│   └── chat.so               # Aplikacja czatu wielopokojowego (NOWE)
 ├── lib/libstreaming.so       # Współdzielona biblioteka
 ├── benchmark/                # Skrypty do testowania wydajności
 │   └── benchmark.py          # Główny skrypt benchmark
 ├── src/
 │   ├── main.cpp              # Serwer (używa app_loader)
 │   ├── app/                  # Infrastruktura ładowania .so
-│   ├── apps/                 # Kod źródłowy aplikacji (default_app.cpp)
+│   ├── apps/                 # Kod źródłowy aplikacji
+│   │   ├── default_app.cpp   # Domyślna aplikacja
+│   │   └── chat_app.cpp      # Aplikacja czatu (NOWE)
 │   ├── ws/                   # WebSocket
 │   ├── binary/               # Binary protocol (+ user_action.hpp)
 │   ├── ui/                   # UI elements
@@ -21,6 +25,15 @@ cpp_backend/
 ```
 
 ## Ostatnie Zmiany
+- 2026-03-11: **Aktualizacja Memory Bank**:
+  - Utworzono `data-binding.md` - dokumentacja mechanizmu data binding
+  - Usunięto `chat-app-design.md` - stary dokument projektowy (aplikacja już zaimplementowana)
+- 2026-03-11: **Aplikacja Czat Wielopokojowy**:
+  - Utworzono `src/apps/chat_app.cpp` - aplikacja z 5 pokojami, nickami, wiadomościami RT
+  - Dodano target `apps/chat.so` w Makefile
+  - Funkcjonalności: ekran logowania, lista pokoi, wiadomości w czasie rzeczywistym, broadcast
+  - Architektura: global state (g_rooms, g_sessions), per-session state (chat_state)
+  - Uruchomienie: `./streaming_server --app ./apps/chat.so`
 - 2026-03-11: **Optymalizacja C++ (audyt wydajności)**:
   - Podniesienie standardu C++17 → C++23
   - Dodanie LTO (Link Time Optimization) dla executable
@@ -64,5 +77,5 @@ cpp_backend/
 - **Wyniki testu** (5 klientów, 10 requestów): 459.64 req/s, 0.06ms latencja
 
 ## Następne Kroki
-1. Stress test: `python benchmark/benchmark.py --stress`
-2. Optymalizacja serwera na podstawie wyników
+1. Testowanie aplikacji czatu: `./streaming_server --app ./apps/chat.so`
+2. Rozbudowa dokumentacji w razie potrzeb

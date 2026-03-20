@@ -111,6 +111,11 @@ $(APPS_DIR)/default.so: $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR) src/apps/default_app.
 	$(CXX) -shared $(CXXFLAGS_SHARED) -o $@ src/apps/default_app.cpp -L./$(LIB_DIR) -lstreaming -Wl,-rpath,'$$ORIGIN/../lib'
 	@echo "Build complete: $@"
 
+# Build chat app .so (PIC, no LTO)
+$(APPS_DIR)/chat.so: $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR) src/apps/chat_app.cpp
+	$(CXX) -shared $(CXXFLAGS_SHARED) -o $@ src/apps/chat_app.cpp -L./$(LIB_DIR) -lstreaming -Wl,-rpath,'$$ORIGIN/../lib'
+	@echo "Build complete: $@"
+
 # Compile main.o (for executable - no PIC, with LTO)
 $(BUILD_DIR)/main.o: $(SRC_DIR)/main.cpp $(JS_HEADER)
 	@mkdir -p $(dir $@)
