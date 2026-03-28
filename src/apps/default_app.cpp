@@ -75,8 +75,8 @@ static void init_counter_view(app_context_t* ctx, default_state* s) {
 }
 
 static void handle_counter_action(app_context_t* ctx, default_state* s,
-                                  const char* component_id, const char* action) {
-    if (strcmp(action, "click") != 0) return;
+                                  const char* component_id, uint8_t action) {
+    if (action != APP_ACTION_CLICK) return;
     
     if (strcmp(component_id, "counter-btn") == 0) {
         s->counter++;
@@ -144,9 +144,9 @@ static void init_echo_view(app_context_t* ctx, default_state* s) {
 }
 
 static void handle_echo_action(app_context_t* ctx, default_state* s,
-                               const char* component_id, const char* action,
+                               const char* component_id, uint8_t action,
                                const char* data) {
-    if (strcmp(component_id, "echo-input") == 0 && strcmp(action, "input") == 0) {
+    if (strcmp(component_id, "echo-input") == 0 && action == APP_ACTION_INPUT) {
         // Extract value from data (binary protocol sends raw value)
         std::string value = data ? data : "";
         
@@ -274,12 +274,12 @@ void app_init_ui(app_context_t* ctx, app_state_t state) {
 }
 
 void app_handle_action(app_context_t* ctx, app_state_t state,
-                       const char* component_id, const char* action,
+                       const char* component_id, uint8_t action,
                        const char* data) {
     auto* s = static_cast<default_state*>(state);
     
     // Navigation buttons (work from any view)
-    if (strcmp(action, "click") == 0) {
+    if (action == APP_ACTION_CLICK) {
         if (strcmp(component_id, "nav-counter-btn") == 0) {
             if (s->current_view != 0) {
                 switch_to_counter(ctx, s);

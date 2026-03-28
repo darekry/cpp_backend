@@ -165,10 +165,10 @@ Migracja z formatu JSON na binarny protokół dla:
 | Pole         | Typ   |
 |--------------|-------|
 | component_id | string|
-| action       | string|
+| action       | uint8 |
 | data         | map   |
 
-**Typy akcji:** click (0x01), input (0x02), change (0x03), focus (0x04), blur (0x05), submit (0x06), keydown (0x07), keyup (0x08)
+**Typy akcji (ActionCode):** click (0x01), input (0x02), change (0x03), focus (0x04), blur (0x05), submit (0x06), keydown (0x07), keyup (0x08)
 
 ### ERROR (0x08) - Binary
 | Pole    | Typ    |

@@ -667,18 +667,17 @@ void app_init_ui(app_context_t* ctx, app_state_t state) {
 }
 
 void app_handle_action(app_context_t* ctx, app_state_t state,
-                      const char* component_id, const char* action,
+                      const char* component_id, uint8_t action,
                       const char* data) {
     auto* s = static_cast<chat_state*>(state);
     
-    if (!s || !component_id || !action) return;
+    if (!s || !component_id) return;
     
     std::string cid = component_id;
-    std::string act = action;
     std::string data_str = data ? data : "";
     
     // Handle input events - store value in state
-    if (act == "input") {
+    if (action == APP_ACTION_INPUT) {
         // Extract value from data (could be JSON or raw)
         std::string value = data_str;
         
@@ -705,7 +704,7 @@ void app_handle_action(app_context_t* ctx, app_state_t state,
     }
     
     // Handle keydown events
-    if (act == "keydown") {
+    if (action == APP_ACTION_KEYDOWN) {
         // Check for Enter key
         bool is_enter = false;
         if (data_str.find("\"key\":\"Enter\"") != std::string::npos ||
@@ -727,7 +726,7 @@ void app_handle_action(app_context_t* ctx, app_state_t state,
     }
     
     // Handle click events based on current view
-    if (act == "click") {
+    if (action == APP_ACTION_CLICK) {
         // LOGIN view
         if (s->current_view == View::LOGIN) {
             if (cid == "join-btn") {

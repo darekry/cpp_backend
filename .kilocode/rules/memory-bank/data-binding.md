@@ -38,20 +38,35 @@ Metoda `.on(event_type)` rejestruje zdarzenie:
 
 ## Obsługa Akcji w `app_handle_action`
 
+Parametr `action` jest typu `uint8_t` (enum `app_action_t`):
+
 ```cpp
 void app_handle_action(app_context_t* ctx, app_state_t state,
-                      const char* component_id, const char* action,
+                      const char* component_id, uint8_t action,
                       const char* data) {
     // Kliknięcie
-    if (strcmp(action, "click") == 0) { /* ... */ }
+    if (action == APP_ACTION_CLICK) { /* ... */ }
     
     // Zmiana inputu - data zawiera {value: "..."}
-    if (strcmp(action, "input") == 0) { /* ... */ }
+    if (action == APP_ACTION_INPUT) { /* ... */ }
     
     // Klawisz - data zawiera {key: "Enter", code: "Enter", ...}
-    if (strcmp(action, "keydown") == 0) { /* ... */ }
+    if (action == APP_ACTION_KEYDOWN) { /* ... */ }
 }
 ```
+
+### Kody akcji (app_action_t):
+
+| Akcja | Kod | Opis |
+|-------|-----|------|
+| `APP_ACTION_CLICK` | 0x01 | Kliknięcie |
+| `APP_ACTION_INPUT` | 0x02 | Zmiana wartości input |
+| `APP_ACTION_CHANGE` | 0x03 | Zmiana (checkbox, select) |
+| `APP_ACTION_FOCUS` | 0x04 | Fokus |
+| `APP_ACTION_BLUR` | 0x05 | Utrata fokusa |
+| `APP_ACTION_SUBMIT` | 0x06 | Wysłanie formularza |
+| `APP_ACTION_KEYDOWN` | 0x07 | Wciśnięcie klawisza |
+| `APP_ACTION_KEYUP` | 0x08 | Puszczenie klawisza |
 
 ## Helper Functions
 

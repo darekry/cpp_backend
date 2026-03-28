@@ -49,6 +49,42 @@
         CHECKED: 0x08
     };
 
+    // Action codes for USER_ACTION (zgodnie z binary-protocol.md)
+    const ActionCode = {
+        CLICK: 0x01,
+        INPUT: 0x02,
+        CHANGE: 0x03,
+        FOCUS: 0x04,
+        BLUR: 0x05,
+        SUBMIT: 0x06,
+        KEYDOWN: 0x07,
+        KEYUP: 0x08
+    };
+
+    // Mapa string -> ActionCode dla wysyłania
+    const ActionToCode = {
+        'click': ActionCode.CLICK,
+        'input': ActionCode.INPUT,
+        'change': ActionCode.CHANGE,
+        'focus': ActionCode.FOCUS,
+        'blur': ActionCode.BLUR,
+        'submit': ActionCode.SUBMIT,
+        'keydown': ActionCode.KEYDOWN,
+        'keyup': ActionCode.KEYUP
+    };
+
+    // Mapa ActionCode -> string dla odbierania
+    const CodeToAction = {
+        [ActionCode.CLICK]: 'click',
+        [ActionCode.INPUT]: 'input',
+        [ActionCode.CHANGE]: 'change',
+        [ActionCode.FOCUS]: 'focus',
+        [ActionCode.BLUR]: 'blur',
+        [ActionCode.SUBMIT]: 'submit',
+        [ActionCode.KEYDOWN]: 'keydown',
+        [ActionCode.KEYUP]: 'keyup'
+    };
+
     const ErrorCode = {
         INVALID_MESSAGE: 0x01,
         INVALID_TYPE: 0x02,
@@ -608,14 +644,20 @@
         }
 
         sendUserAction(componentId, action, data = {}) {
+            const actionCode = ActionToCode[action];
+            if (actionCode === undefined) {
+                console.error(`[BinaryProtocol] Unknown action: ${action}`);
+                return;
+            }
+            
             const writer = new BinaryWriter(512);
             writer.startMessage(MsgType.USER_ACTION);
             writer.writeString(componentId);
-            writer.writeString(action);
+            writer.writeUint8(actionCode);  // ActionCode jako uint8 zamiast string
             writer.writeMap(data);
             writer.endMessage();
             this.ws.send(writer.getBuffer());
-            console.log(`[BinaryProtocol] Sent USER_ACTION: ${componentId} -> ${action}`);
+            console.log(`[BinaryProtocol] Sent USER_ACTION: ${componentId} -> ${action} (0x${actionCode.toString(16)})`);
         }
 
         sendError(code, message) {
@@ -714,6 +756,9 @@
     global.ValueType = ValueType;
     global.UpdateField = UpdateField;
     global.ErrorCode = ErrorCode;
+    global.ActionCode = ActionCode;
+    global.ActionToCode = ActionToCode;
+    global.CodeToAction = CodeToAction;
 
     console.log('[BinaryClient] Module loaded, classes available in global scope');
 

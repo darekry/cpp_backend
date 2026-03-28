@@ -25,6 +25,12 @@ cpp_backend/
 ```
 
 ## Ostatnie Zmiany
+- 2026-03-20: **Migracja ActionCode z string na uint8_t**:
+  - Zaktualizowano `src/app/app_api.h` - dodano `app_action_t` enum, API version 1.1
+  - Zaktualizowano `src/binary/user_action.hpp` - `UserAction.action` jako `ActionCode`
+  - Zaktualizowano `src/main.cpp` - przekazuje `uint8_t action` do `handle_action()`
+  - Zaktualizowano `public/js/binary-client.js` - `sendUserAction()` używa `writeUint8(actionCode)`
+  - Zgodnie z specyfikacją binary-protocol.md: click (0x01), input (0x02), change (0x03), etc.
 - 2026-03-11: **Aktualizacja Memory Bank**:
   - Utworzono `data-binding.md` - dokumentacja mechanizmu data binding
   - Usunięto `chat-app-design.md` - stary dokument projektowy (aplikacja już zaimplementowana)

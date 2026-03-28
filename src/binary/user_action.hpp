@@ -12,9 +12,24 @@ namespace streaming {
 // User action data parsed from binary USER_ACTION message
 struct UserAction {
     std::string component_id;
-    std::string action;
-    std::string data_value;  // Extracted "value" from data map for input events
+    ActionCode action;          // ActionCode jako uint8_t zamiast string
+    std::string data_value;     // Extracted "value" from data map for input events
 };
+
+// Helper function to convert ActionCode to string (tylko do debugowania)
+inline const char* action_code_to_string(ActionCode code) {
+    switch (code) {
+        case ActionCode::CLICK:  return "click";
+        case ActionCode::INPUT:  return "input";
+        case ActionCode::CHANGE: return "change";
+        case ActionCode::FOCUS:  return "focus";
+        case ActionCode::BLUR:   return "blur";
+        case ActionCode::SUBMIT: return "submit";
+        case ActionCode::KEYDOWN: return "keydown";
+        case ActionCode::KEYUP:   return "keyup";
+        default: return "unknown";
+    }
+}
 
 // Parse binary USER_ACTION message
 inline UserAction parse_binary_user_action(const uint8_t* data, size_t len) {
@@ -32,7 +47,7 @@ inline UserAction parse_binary_user_action(const uint8_t* data, size_t len) {
         
         // Read payload
         result.component_id = reader.read_string();
-        result.action = reader.read_string();
+        result.action = static_cast<ActionCode>(reader.read_uint8());  // ActionCode jako uint8
         
         // Read data map and extract "value" key if present
         auto data_map = reader.read_map();

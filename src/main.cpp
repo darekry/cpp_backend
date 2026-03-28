@@ -180,10 +180,10 @@ int main(int argc, char* argv[]) {
                     ctx.connection = static_cast<void*>(const_cast<std::shared_ptr<ws::connection>*>(&conn));
                     ctx.session_id = session_id.c_str();
                     
-                    // Call app's handle_action() with extracted data value
+                    // Call app's handle_action() with ActionCode (uint8_t)
                     g_app->vtable.handle_action(&ctx, app_state,
                                                 action.component_id.c_str(),
-                                                action.action.c_str(),
+                                                static_cast<uint8_t>(action.action),  // ActionCode jako uint8_t
                                                 action.data_value.c_str());
                 }
             });

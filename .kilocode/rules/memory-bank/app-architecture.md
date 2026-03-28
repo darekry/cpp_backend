@@ -69,7 +69,7 @@ extern "C" {
     void app_destroy_state(app_state_t state);
     void app_init_ui(app_context_t* ctx, app_state_t state);
     void app_handle_action(app_context_t* ctx, app_state_t state,
-                          const char* component_id, const char* action, const char* data);
+                          const char* component_id, uint8_t action, const char* data);
 }
 ```
 

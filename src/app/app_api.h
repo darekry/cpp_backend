@@ -14,6 +14,18 @@ typedef struct app_context app_context_t;
 // App state is opaque to the server - app manages its own state
 typedef void* app_state_t;
 
+// Action codes for USER_ACTION (zgodnie z binary-protocol.md)
+typedef enum {
+    APP_ACTION_CLICK  = 0x01,
+    APP_ACTION_INPUT  = 0x02,
+    APP_ACTION_CHANGE = 0x03,
+    APP_ACTION_FOCUS  = 0x04,
+    APP_ACTION_BLUR   = 0x05,
+    APP_ACTION_SUBMIT = 0x06,
+    APP_ACTION_KEYDOWN = 0x07,
+    APP_ACTION_KEYUP   = 0x08
+} app_action_t;
+
 // App context - passed to every app function
 // Contains everything the app needs to interact with the server
 struct app_context {
@@ -29,7 +41,7 @@ struct app_context {
 
 // Version info for ABI compatibility
 #define APP_API_VERSION_MAJOR 1
-#define APP_API_VERSION_MINOR 0
+#define APP_API_VERSION_MINOR 1  // Zmieniono z 1.0 na 1.1 (action jako uint8_t)
 
 // Function table (vtable) - loaded via dlsym
 typedef struct {
@@ -40,7 +52,7 @@ typedef struct {
     void (*init_ui)(app_context_t* ctx, app_state_t state);
     void (*handle_action)(app_context_t* ctx, app_state_t state,
                           const char* component_id,
-                          const char* action,
+                          uint8_t action,           // ActionCode jako uint8_t
                           const char* data);
 } app_vtable_t;
 
@@ -65,9 +77,11 @@ extern void app_destroy_state(app_state_t state);
 extern void app_init_ui(app_context_t* ctx, app_state_t state);
 
 // Handle user action - process click, input, etc.
+// action: app_action_t enum value (uint8_t)
+// data: JSON string with action-specific data (e.g., {"value": "text"} for input)
 extern void app_handle_action(app_context_t* ctx, app_state_t state,
                               const char* component_id,
-                              const char* action,
+                              uint8_t action,
                               const char* data);
 
 #ifdef __cplusplus
