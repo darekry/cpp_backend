@@ -12,6 +12,8 @@
 #include <vector>
 #include <chrono>
 #include <algorithm>
+#include <shared_mutex>  // For thread-safety (API 1.2)
+#include <atomic>        // For std::atomic
 
 using namespace streaming;
 
@@ -98,12 +100,16 @@ struct SessionInfo {
 };
 
 // =============================================================================
-// Global State
+// Global State (Thread-Safe for API 1.2)
 // =============================================================================
 
 static std::map<std::string, Room> g_rooms;
 static std::map<std::string, SessionInfo> g_sessions;
-static bool g_initialized = false;
+static std::atomic<bool> g_initialized{false};  // Thread-safe initialization flag
+
+// Mutexes for thread-safety
+static std::shared_mutex g_rooms_mutex;
+static std::shared_mutex g_sessions_mutex;
 
 // Predefiniowane pokoje
 static const struct {
@@ -129,6 +135,13 @@ static uint64_t current_timestamp() {
 }
 
 static void initialize_rooms() {
+    // Check if already initialized (quick check without lock)
+    if (g_initialized) return;
+    
+    // Use write lock for initialization
+    std::unique_lock lock(g_rooms_mutex);
+    
+    // Double-check after acquiring lock
     if (g_initialized) return;
     
     for (const auto& room_def : DEFAULT_ROOMS) {
@@ -188,6 +201,7 @@ static void send_message_to_ctx(app_context_t* ctx, const Message& msg,
 
 static void broadcast_to_room(const std::string& room_id, const Message& msg,
                              const std::string& exclude_session = "") {
+    std::shared_lock lock(g_rooms_mutex);  // read lock
     auto it = g_rooms.find(room_id);
     if (it == g_rooms.end()) return;
     
@@ -203,19 +217,23 @@ static void add_message(const std::string& room_id, const std::string& nick,
                        bool is_system = false) {
     Message msg{nick, content, current_timestamp(), is_system};
     
-    auto& room = g_rooms[room_id];
-    room.history.push_back(msg);
-    
-    // Limit history
-    if (room.history.size() > MAX_HISTORY_SIZE) {
-        room.history.erase(room.history.begin());
+    {
+        std::unique_lock lock(g_rooms_mutex);  // write lock
+        auto& room = g_rooms[room_id];
+        room.history.push_back(msg);
+        
+        // Limit history
+        if (room.history.size() > MAX_HISTORY_SIZE) {
+            room.history.erase(room.history.begin());
+        }
     }
     
-    // Broadcast to all users in room
+    // Broadcast to all users in room (uses its own read lock)
     broadcast_to_room(room_id, msg, session_id);
 }
 
 static void remove_user_from_room(const std::string& room_id, const std::string& session_id) {
+    std::unique_lock lock(g_rooms_mutex);  // write lock
     auto it = g_rooms.find(room_id);
     if (it == g_rooms.end()) return;
     
@@ -236,6 +254,9 @@ static void remove_user_from_room(const std::string& room_id, const std::string&
         users.end()
     );
     
+    // Release lock before broadcast to avoid deadlock
+    lock.unlock();
+    
     // Broadcast departure
     if (!nick.empty()) {
         add_message(room_id, "", nick + " wyszedł z pokoju", session_id, true);
@@ -244,13 +265,16 @@ static void remove_user_from_room(const std::string& room_id, const std::string&
 
 static void add_user_to_room(const std::string& room_id, const std::string& nick,
                             const std::string& session_id, app_context_t* ctx) {
-    auto it = g_rooms.find(room_id);
-    if (it == g_rooms.end()) return;
+    {
+        std::unique_lock lock(g_rooms_mutex);  // write lock
+        auto it = g_rooms.find(room_id);
+        if (it == g_rooms.end()) return;
+        
+        // Add user to room
+        it->second.users.push_back({nick, session_id, ctx});
+    }
     
-    // Add user to room
-    it->second.users.push_back({nick, session_id, ctx});
-    
-    // Broadcast arrival
+    // Broadcast arrival (uses its own lock)
     add_message(room_id, "", nick + " dołączył do pokoju", session_id, true);
 }
 
@@ -317,20 +341,26 @@ static void handle_set_nick(app_context_t* ctx, chat_state* s, const std::string
         return;
     }
     
-    // Check if nick is already taken
-    for (const auto& [sid, info] : g_sessions) {
-        if (info.state->nick == trimmed && sid != s->session_id) {
-            std::cout << "[chat_app] Nick '" << trimmed << "' already taken" << std::endl;
-            // Could show error message to user
-            return;
+    // Check if nick is already taken (read lock)
+    {
+        std::shared_lock lock(g_sessions_mutex);  // read lock
+        for (const auto& [sid, info] : g_sessions) {
+            if (info.state->nick == trimmed && sid != s->session_id) {
+                std::cout << "[chat_app] Nick '" << trimmed << "' already taken" << std::endl;
+                // Could show error message to user
+                return;
+            }
         }
     }
     
     s->nick = trimmed;
     s->current_view = View::ROOMS;
     
-    // Update session info
-    g_sessions[s->session_id].state = s;
+    // Update session info (write lock)
+    {
+        std::unique_lock lock(g_sessions_mutex);  // write lock
+        g_sessions[s->session_id].state = s;
+    }
     
     // Switch to rooms view
     remove_component(ctx, "main-container");
@@ -378,53 +408,59 @@ static void init_rooms_view(app_context_t* ctx, chat_state* s) {
         .parent("main-container")
         .style("margin-bottom: 20px;"));
     
-    // Add rooms
-    for (const auto& [room_id, room] : g_rooms) {
-        std::string room_item_id = "room-item-" + room_id;
-        std::string room_name_id = "room-name-" + room_id;
-        std::string room_count_id = "room-count-" + room_id;
-        std::string room_desc_id = "room-desc-" + room_id;
-        std::string join_btn_id = "room-join-btn-" + room_id;
-        
-        // Room item container
-        app::send_element(ctx, ui::elements::div(room_item_id)
-            .parent("rooms-list")
-            .style(STYLE_ROOM_ITEM));
-        
-        // Room info (left side)
-        app::send_element(ctx, ui::elements::div(room_name_id + "-container")
-            .parent(room_item_id)
-            .style("flex: 1;"));
-        
-        // Room name and count
-        std::string name_text = room.name + " (" + std::to_string(room.users.size()) + ")";
-        app::send_element(ctx, ui::elements::span(room_name_id)
-            .parent(room_name_id + "-container")
-            .text(name_text)
-            .style("font-weight: bold;"));
-        
-        // Room description
-        app::send_element(ctx, ui::elements::div(room_desc_id)
-            .parent(room_name_id + "-container")
-            .text(room.description)
-            .style("font-size: 12px; color: #666; margin-top: 4px;"));
-        
-        // Join button
-        app::send_element(ctx, ui::elements::button(join_btn_id)
-            .parent(room_item_id)
-            .text("Dołącz")
-            .style(STYLE_BUTTON)
-            .on("click"));
+    // Add rooms (read lock)
+    {
+        std::shared_lock lock(g_rooms_mutex);  // read lock
+        for (const auto& [room_id, room] : g_rooms) {
+            std::string room_item_id = "room-item-" + room_id;
+            std::string room_name_id = "room-name-" + room_id;
+            std::string room_count_id = "room-count-" + room_id;
+            std::string room_desc_id = "room-desc-" + room_id;
+            std::string join_btn_id = "room-join-btn-" + room_id;
+            
+            // Room item container
+            app::send_element(ctx, ui::elements::div(room_item_id)
+                .parent("rooms-list")
+                .style(STYLE_ROOM_ITEM));
+            
+            // Room info (left side)
+            app::send_element(ctx, ui::elements::div(room_name_id + "-container")
+                .parent(room_item_id)
+                .style("flex: 1;"));
+            
+            // Room name and count
+            std::string name_text = room.name + " (" + std::to_string(room.users.size()) + ")";
+            app::send_element(ctx, ui::elements::span(room_name_id)
+                .parent(room_name_id + "-container")
+                .text(name_text)
+                .style("font-weight: bold;"));
+            
+            // Room description
+            app::send_element(ctx, ui::elements::div(room_desc_id)
+                .parent(room_name_id + "-container")
+                .text(room.description)
+                .style("font-size: 12px; color: #666; margin-top: 4px;"));
+            
+            // Join button
+            app::send_element(ctx, ui::elements::button(join_btn_id)
+                .parent(room_item_id)
+                .text("Dołącz")
+                .style(STYLE_BUTTON)
+                .on("click"));
+        }
     }
     
-    // Users online section
+    // Users online section (read lock)
     std::string online_users = "Online: ";
     bool first = true;
-    for (const auto& [sid, info] : g_sessions) {
-        if (!info.state->nick.empty()) {
-            if (!first) online_users += ", ";
-            online_users += info.state->nick;
-            first = false;
+    {
+        std::shared_lock lock(g_sessions_mutex);  // read lock
+        for (const auto& [sid, info] : g_sessions) {
+            if (!info.state->nick.empty()) {
+                if (!first) online_users += ", ";
+                online_users += info.state->nick;
+                first = false;
+            }
         }
     }
     if (first) online_users += "brak";
@@ -438,15 +474,19 @@ static void init_rooms_view(app_context_t* ctx, chat_state* s) {
 }
 
 static void handle_join_room(app_context_t* ctx, chat_state* s, const std::string& room_id) {
-    if (g_rooms.find(room_id) == g_rooms.end()) {
-        std::cout << "[chat_app] Room not found: " << room_id << std::endl;
-        return;
+    // Check if room exists (read lock)
+    {
+        std::shared_lock lock(g_rooms_mutex);  // read lock
+        if (g_rooms.find(room_id) == g_rooms.end()) {
+            std::cout << "[chat_app] Room not found: " << room_id << std::endl;
+            return;
+        }
     }
     
     s->current_room = room_id;
     s->current_view = View::CHAT;
     
-    // Add user to room
+    // Add user to room (uses its own lock)
     add_user_to_room(room_id, s->nick, s->session_id, ctx);
     
     // Switch to chat view
@@ -474,7 +514,19 @@ static void handle_logout(app_context_t* ctx, chat_state* s) {
 // =============================================================================
 
 static void init_chat_view(app_context_t* ctx, chat_state* s) {
-    auto& room = g_rooms[s->current_room];
+    // Get room info (read lock)
+    std::string room_name;
+    std::vector<Message> history;
+    std::vector<std::string> room_users;
+    {
+        std::shared_lock lock(g_rooms_mutex);  // read lock
+        auto& room = g_rooms[s->current_room];
+        room_name = room.name;
+        history = room.history;
+        for (const auto& user : room.users) {
+            room_users.push_back(user.nick);
+        }
+    }
     
     // Container
     app::send_element(ctx, ui::elements::div("main-container")
@@ -489,7 +541,7 @@ static void init_chat_view(app_context_t* ctx, chat_state* s) {
     // Room title
     app::send_element(ctx, ui::elements::h2("room-title")
         .parent("header-bar")
-        .text(room.name)
+        .text(room_name)
         .style("margin: 0;"));
     
     // Leave button
@@ -515,7 +567,7 @@ static void init_chat_view(app_context_t* ctx, chat_state* s) {
         .style("display: flex; flex-direction: column;"));
     
     // Show history
-    for (const auto& msg : room.history) {
+    for (const auto& msg : history) {
         bool is_own = (msg.nick == s->nick && !msg.is_system);
         send_message_to_ctx(ctx, msg, "messages-list", is_own);
     }
@@ -523,9 +575,9 @@ static void init_chat_view(app_context_t* ctx, chat_state* s) {
     // Users in room
     std::string users_text = "Użytkownicy: ";
     bool first = true;
-    for (const auto& user : room.users) {
+    for (const auto& nick : room_users) {
         if (!first) users_text += ", ";
-        users_text += user.nick;
+        users_text += nick;
         first = false;
     }
     
@@ -567,18 +619,21 @@ static void handle_send_message(app_context_t* ctx, chat_state* s, const std::st
         content = content.substr(0, MAX_INPUT_LENGTH);
     }
     
-    // Add message to history and broadcast
+    // Add message to history and broadcast (uses its own lock)
     Message msg{s->nick, content, current_timestamp(), false};
     
-    auto& room = g_rooms[s->current_room];
-    room.history.push_back(msg);
-    
-    // Limit history
-    if (room.history.size() > MAX_HISTORY_SIZE) {
-        room.history.erase(room.history.begin());
+    {
+        std::unique_lock lock(g_rooms_mutex);  // write lock
+        auto& room = g_rooms[s->current_room];
+        room.history.push_back(msg);
+        
+        // Limit history
+        if (room.history.size() > MAX_HISTORY_SIZE) {
+            room.history.erase(room.history.begin());
+        }
     }
     
-    // Broadcast to others
+    // Broadcast to others (uses its own read lock)
     broadcast_to_room(s->current_room, msg, s->session_id);
     
     // Add own message to UI
@@ -639,13 +694,16 @@ void app_destroy_state(app_state_t state) {
     // Save session_id for logging before delete
     std::string session_id = s->session_id;
     
-    // Remove from room if in one
+    // Remove from room if in one (uses its own lock)
     if (!s->current_room.empty()) {
         remove_user_from_room(s->current_room, s->session_id);
     }
     
-    // Remove from global sessions
-    g_sessions.erase(s->session_id);
+    // Remove from global sessions (write lock)
+    {
+        std::unique_lock lock(g_sessions_mutex);  // write lock
+        g_sessions.erase(s->session_id);
+    }
     
     delete s;
     std::cout << "[chat_app] State destroyed for session: " << session_id << std::endl;
@@ -657,8 +715,11 @@ void app_init_ui(app_context_t* ctx, app_state_t state) {
     // Save session_id in state
     s->session_id = ctx->session_id;
     
-    // Register in global sessions
-    g_sessions[s->session_id] = SessionInfo{s, ctx};
+    // Register in global sessions (write lock)
+    {
+        std::unique_lock lock(g_sessions_mutex);  // write lock
+        g_sessions[s->session_id] = SessionInfo{s, ctx};
+    }
     
     // Initialize login view
     init_login_view(ctx, s);

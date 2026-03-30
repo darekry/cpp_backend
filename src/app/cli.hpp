@@ -8,6 +8,7 @@ namespace cli {
 struct options {
     std::string app_path = "./apps/default.so";  // Default app path
     int port = 8089;                               // WebSocket port
+    int threads = 0;                               // IO threads (0 = auto = hardware_concurrency)
     bool show_help = false;
 };
 

@@ -41,7 +41,7 @@ struct app_context {
 
 // Version info for ABI compatibility
 #define APP_API_VERSION_MAJOR 1
-#define APP_API_VERSION_MINOR 1  // Zmieniono z 1.0 na 1.1 (action jako uint8_t)
+#define APP_API_VERSION_MINOR 2  // Zmieniono z 1.1 na 1.2 (thread-safety helpers)
 
 // Function table (vtable) - loaded via dlsym
 typedef struct {
@@ -87,5 +87,55 @@ extern void app_handle_action(app_context_t* ctx, app_state_t state,
 #ifdef __cplusplus
 }
 #endif
+
+// =============================================================================
+// C++ THREAD-SAFETY HELPERS (API version 1.2)
+// Available when compiled with C++ - for applications with global state
+// =============================================================================
+
+#ifdef __cplusplus
+#include <mutex>
+#include <shared_mutex>
+
+namespace streaming::app {
+
+// RAII exclusive lock guard for global state
+// Use for write operations on global state
+// Example: global_state_lock lock; g_rooms[id] = room;
+class global_state_lock {
+public:
+    global_state_lock() { get_mutex().lock(); }
+    ~global_state_lock() { get_mutex().unlock(); }
+    
+    // Non-copyable, non-movable
+    global_state_lock(const global_state_lock&) = delete;
+    global_state_lock& operator=(const global_state_lock&) = delete;
+    
+    static std::mutex& get_mutex() {
+        static std::mutex mutex;
+        return mutex;
+    }
+};
+
+// RAII shared lock guard for global state
+// Use for read operations on global state
+// Example: global_state_shared_lock lock; auto& room = g_rooms.at(id);
+class global_state_shared_lock {
+public:
+    global_state_shared_lock() { get_mutex().lock_shared(); }
+    ~global_state_shared_lock() { get_mutex().unlock_shared(); }
+    
+    // Non-copyable, non-movable
+    global_state_shared_lock(const global_state_shared_lock&) = delete;
+    global_state_shared_lock& operator=(const global_state_shared_lock&) = delete;
+    
+    static std::shared_mutex& get_mutex() {
+        static std::shared_mutex mutex;
+        return mutex;
+    }
+};
+
+} // namespace streaming::app
+#endif // __cplusplus
 
 #endif // STREAMING_APP_API_H

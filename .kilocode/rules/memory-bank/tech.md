@@ -89,7 +89,6 @@ Wspólna biblioteka zawierająca:
 
 ### Backend
 - Brak HTTPS (tylko HTTP)
-- Single-threaded event loop (ASIO)
 - Brak persystencji (stan w RAM)
 - Maksymalna liczba połączeń: ograniczona przez FD_SETSIZE
 - Jedna aplikacja .so na cały serwer

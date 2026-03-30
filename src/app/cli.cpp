@@ -27,6 +27,13 @@ bool parse(int argc, char* argv[], options& opts) {
             }
             opts.port = std::stoi(argv[++i]);
         }
+        else if (strcmp(arg, "--threads") == 0 || strcmp(arg, "-t") == 0) {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: --threads requires a number argument" << std::endl;
+                return false;
+            }
+            opts.threads = std::stoi(argv[++i]);
+        }
         else {
             std::cerr << "Unknown argument: " << arg << std::endl;
             return false;
@@ -40,11 +47,12 @@ void print_usage(const char* program_name) {
               << "Options:\n"
               << "  -a, --app <path>     Path to app .so (default: ./apps/default.so)\n"
               << "  -p, --port <number>  WebSocket port (default: 8089)\n"
+              << "  -t, --threads <num>  IO threads (default: auto = hardware_concurrency)\n"
               << "  -h, --help           Show this help\n\n"
               << "Examples:\n"
               << "  " << program_name << "\n"
               << "  " << program_name << " --app ./my_app.so\n"
-              << "  " << program_name << " --port 9000 --app ./apps/counter.so\n";
+              << "  " << program_name << " --port 9000 --threads 4\n";
 }
 
 } // namespace cli

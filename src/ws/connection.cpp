@@ -133,6 +133,7 @@ std::string create_handshake_response(const std::string& accept_key, bool enable
 
 connection::connection(asio::ip::tcp::socket socket, server& parent)
     : socket_(std::move(socket))
+    , strand_(asio::make_strand(socket_.get_executor()))  // Use socket_ after move, not moved-from socket
     , server_(parent)
     , id_(generate_session_id())
     , read_buffer_(4096)
@@ -155,8 +156,13 @@ void connection::send(const std::string& message) {
         return;
     }
     
-    frame f = frame_parser::create_text_frame(message);
-    send_frame(f);
+    // Post to strand for thread-safe queue access
+    auto self = shared_from_this();
+    asio::post(strand_, [this, self, message]() {
+        if (state_ != connection_state::open) return;
+        frame f = frame_parser::create_text_frame(message);
+        send_frame_internal(f);
+    });
 }
 
 void connection::send_binary(const std::vector<uint8_t>& data) {
@@ -164,8 +170,13 @@ void connection::send_binary(const std::vector<uint8_t>& data) {
         return;
     }
     
-    frame f = frame_parser::create_binary_frame(data);
-    send_frame(f);
+    // Post to strand for thread-safe queue access
+    auto self = shared_from_this();
+    asio::post(strand_, [this, self, data]() {
+        if (state_ != connection_state::open) return;
+        frame f = frame_parser::create_binary_frame(data);
+        send_frame_internal(f);
+    });
 }
 
 void connection::close(uint16_t code, const std::string& reason) {
@@ -173,34 +184,39 @@ void connection::close(uint16_t code, const std::string& reason) {
         return;
     }
     
-    state_ = connection_state::closing;
-    
-    frame f = frame_parser::create_close_frame(code, reason);
-    send_frame(f);
+    // Post to strand for thread-safe state and queue access
+    auto self = shared_from_this();
+    asio::post(strand_, [this, self, code, reason]() {
+        if (state_ == connection_state::closed || state_ == connection_state::closing) return;
+        state_ = connection_state::closing;
+        frame f = frame_parser::create_close_frame(code, reason);
+        send_frame_internal(f);
+    });
 }
 
 void connection::do_handshake() {
     auto self = shared_from_this();
     socket_.async_read_some(asio::buffer(read_buffer_),
-        [this, self](std::error_code ec, size_t bytes_transferred) {
-            if (ec) {
-                state_ = connection_state::closed;
-                return;
-            }
-            
-            std::string request_data(reinterpret_cast<char*>(read_buffer_.data()), bytes_transferred);
-            
-            if (perform_handshake(request_data)) {
-                state_ = connection_state::open;
+        asio::bind_executor(strand_,
+            [this, self](std::error_code ec, size_t bytes_transferred) {
+                if (ec) {
+                    state_ = connection_state::closed;
+                    return;
+                }
                 
-                // Notify server after handshake completes - connection is now ready
-                server_.on_handshake_complete(self);
+                std::string request_data(reinterpret_cast<char*>(read_buffer_.data()), bytes_transferred);
                 
-                do_read();
-            } else {
-                state_ = connection_state::closed;
-            }
-        });
+                if (perform_handshake(request_data)) {
+                    state_ = connection_state::open;
+                    
+                    // Notify server after handshake completes - connection is now ready
+                    server_.on_handshake_complete(self);
+                    
+                    do_read();
+                } else {
+                    state_ = connection_state::closed;
+                }
+            }));
 }
 
 bool connection::perform_handshake(const std::string& request_data) {
@@ -249,17 +265,18 @@ bool connection::perform_handshake(const std::string& request_data) {
 void connection::do_read() {
     auto self = shared_from_this();
     socket_.async_read_some(asio::buffer(read_buffer_),
-        [this, self](std::error_code ec, size_t bytes_transferred) {
-            if (ec) {
-                state_ = connection_state::closed;
-                if (close_handler_) {
-                    close_handler_(self);
+        asio::bind_executor(strand_,
+            [this, self](std::error_code ec, size_t bytes_transferred) {
+                if (ec) {
+                    state_ = connection_state::closed;
+                    if (close_handler_) {
+                        close_handler_(self);
+                    }
+                    return;
                 }
-                return;
-            }
-            
-            handle_read(ec, bytes_transferred);
-        });
+                
+                handle_read(ec, bytes_transferred);
+            }));
 }
 
 void connection::handle_read(std::error_code ec, size_t bytes_transferred) {
@@ -329,7 +346,7 @@ void connection::handle_frame(const frame& f) {
         
         case opcode::ping: {
             frame pong = frame_parser::create_pong_frame();
-            send_frame(pong);
+            send_frame_internal(pong);
             break;
         }
         
@@ -338,7 +355,8 @@ void connection::handle_frame(const frame& f) {
     }
 }
 
-void connection::send_frame(const frame& f) {
+void connection::send_frame_internal(const frame& f) {
+    // Must be called within strand context
     auto data = frame_parser::serialize(f);
     
     // Add to write queue
@@ -354,20 +372,21 @@ void connection::send_frame(const frame& f) {
 void connection::do_write() {
     auto self = shared_from_this();
     asio::async_write(socket_, asio::buffer(write_queue_.front()),
-        [this, self](std::error_code ec, std::size_t /*bytes*/) {
-            if (ec) {
-                state_ = connection_state::closed;
-                return;
-            }
-            
-            // Remove sent message from queue
-            write_queue_.pop_front();
-            
-            // If queue not empty, continue writing
-            if (!write_queue_.empty()) {
-                do_write();
-            }
-        });
+        asio::bind_executor(strand_,
+            [this, self](std::error_code ec, std::size_t /*bytes*/) {
+                if (ec) {
+                    state_ = connection_state::closed;
+                    return;
+                }
+                
+                // Remove sent message from queue
+                write_queue_.pop_front();
+                
+                // If queue not empty, continue writing
+                if (!write_queue_.empty()) {
+                    do_write();
+                }
+            }));
 }
 
 // ==================== Per-message Deflate ====================

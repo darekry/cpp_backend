@@ -10,6 +10,7 @@ server::server(asio::io_context& io_context, unsigned short port)
 }
 
 server::~server() {
+    std::unique_lock lock(connections_mutex_);
     connections_.clear();
 }
 
@@ -59,20 +60,24 @@ void server::on_handshake_complete(connection_ptr conn) {
 }
 
 void server::add_connection(connection_ptr conn) {
+    std::unique_lock lock(connections_mutex_);
     connections_[conn->id()] = conn;
 }
 
 void server::remove_connection(const std::string& id) {
+    std::unique_lock lock(connections_mutex_);
     connections_.erase(id);
 }
 
 void server::broadcast(const std::string& message) {
+    std::shared_lock lock(connections_mutex_);
     for (auto& [id, conn] : connections_) {
         conn->send(message);
     }
 }
 
 void server::send_to(const std::string& connection_id, const std::string& message) {
+    std::shared_lock lock(connections_mutex_);
     auto it = connections_.find(connection_id);
     if (it != connections_.end()) {
         it->second->send(message);
@@ -80,10 +85,16 @@ void server::send_to(const std::string& connection_id, const std::string& messag
 }
 
 void server::close_connection(const std::string& connection_id) {
+    std::shared_lock lock(connections_mutex_);
     auto it = connections_.find(connection_id);
     if (it != connections_.end()) {
         it->second->close();
     }
+}
+
+size_t server::connection_count() const {
+    std::shared_lock lock(connections_mutex_);
+    return connections_.size();
 }
 
 } // namespace ws

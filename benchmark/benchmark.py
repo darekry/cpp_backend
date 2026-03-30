@@ -48,6 +48,18 @@ class ValueType:
     UINT32 = 0x07
 
 
+class ActionCode:
+    """Kody akcji USER_ACTION (zgodnie z binary-protocol.md i app_api.h)."""
+    CLICK = 0x01
+    INPUT = 0x02
+    CHANGE = 0x03
+    FOCUS = 0x04
+    BLUR = 0x05
+    SUBMIT = 0x06
+    KEYDOWN = 0x07
+    KEYUP = 0x08
+
+
 # =============================================================================
 # BinaryWriter - Tworzenie komunikatów binarnych
 # =============================================================================
@@ -533,7 +545,7 @@ class WebSocketSession:
         writer = BinaryWriter(256)
         writer.start_message(MsgType.USER_ACTION)
         writer.write_string("counter-btn")  # component_id
-        writer.write_string("click")        # action
+        writer.write_uint8(ActionCode.CLICK)  # action (uint8)
         writer.write_map({"shiftKey": False, "ctrlKey": False, "altKey": False})
         writer.end_message()
         
@@ -559,7 +571,7 @@ class WebSocketSession:
         writer = BinaryWriter(256)
         writer.start_message(MsgType.USER_ACTION)
         writer.write_string("echo-input")  # component_id
-        writer.write_string("input")       # action
+        writer.write_uint8(ActionCode.INPUT)  # action (uint8)
         writer.write_map({"value": text})  # data
         writer.end_message()
         
@@ -579,7 +591,7 @@ class WebSocketSession:
         writer = BinaryWriter(256)
         writer.start_message(MsgType.USER_ACTION)
         writer.write_string("nav-echo-btn")  # component_id
-        writer.write_string("click")         # action
+        writer.write_uint8(ActionCode.CLICK)  # action (uint8)
         writer.write_map({"shiftKey": False, "ctrlKey": False, "altKey": False})
         writer.end_message()
         

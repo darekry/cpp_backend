@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <string>
 #include <functional>
+#include <shared_mutex>
 #include "connection.hpp"
 
 namespace streaming {
@@ -13,6 +14,7 @@ namespace ws {
 
 // WebSocket server managing multiple concurrent connections
 // Uses ASIO async accept for scalable connection handling
+// Thread-safe: connections_ protected by shared_mutex for multi-threaded io_context
 class server {
 public:
     using connection_ptr = std::shared_ptr<connection>;
@@ -38,7 +40,7 @@ public:
     void set_connect_handler(std::function<void(connection_ptr)> handler) { connect_handler_ = handler; }
     void set_disconnect_handler(std::function<void(connection_ptr)> handler) { disconnect_handler_ = handler; }
     
-    size_t connection_count() const { return connections_.size(); }
+    size_t connection_count() const;
     
 private:
     void do_accept();
@@ -51,6 +53,7 @@ private:
     void on_handshake_complete(connection_ptr conn);
     
     asio::ip::tcp::acceptor acceptor_;
+    mutable std::shared_mutex connections_mutex_;
     std::unordered_map<std::string, connection_ptr> connections_;
     
     message_handler message_handler_;

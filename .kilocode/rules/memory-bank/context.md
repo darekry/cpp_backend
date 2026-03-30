@@ -25,6 +25,16 @@ cpp_backend/
 ```
 
 ## Ostatnie Zmiany
+- 2026-03-30: **Architektura Wielowątkowości (IO Thread Pool)** - ZAIMPLEMENTOWANE:
+  - Utworzono `.kilocode/rules/memory-bank/multithreading-architecture.md` - dokumentacja architektury
+  - Zaktualizowano `src/main.cpp` - IO thread pool, thread-safe session state z `std::shared_mutex`
+  - Zaktualizowano `src/ws/connection.hpp/cpp` - dodano `asio::strand` per connection (z `asio::make_strand()`)
+  - Zaktualizowano `src/ws/server.hpp/cpp` - `std::shared_mutex` dla connections_, thread-safe broadcast
+  - Zaktualizowano `src/app/app_api.h` - API version 1.2, thread-safety helpers
+  - Zaktualizowano `src/app/cli.hpp/cpp` - dodano opcję `--threads` / `-t`
+  - Zaktualizowano `src/apps/chat_app.cpp` - mutex dla g_rooms, g_sessions
+  - **NAPRAWIONO KRYTYCZNY BUG**: W `connection.cpp` konstruktor używał `socket_.get_executor()` po `std::move(socket)` - undefined behavior. Rozwiązanie: użyć `socket.get_executor()` (przed move) i `asio::make_strand()`.
+  - **Status**: Serwer działa poprawnie z `--threads 1` i `--threads 4`
 - 2026-03-20: **Migracja ActionCode z string na uint8_t**:
   - Zaktualizowano `src/app/app_api.h` - dodano `app_action_t` enum, API version 1.1
   - Zaktualizowano `src/binary/user_action.hpp` - `UserAction.action` jako `ActionCode`
@@ -71,9 +81,11 @@ cpp_backend/
 
 ## CLI
 ```bash
-./streaming_server                      # Domyślnie: ./apps/default.so
+./streaming_server                      # Domyślnie: ./apps/default.so, auto threads
 ./streaming_server --app ./my_app.so    # Własna aplikacja
 ./streaming_server --port 9000          # Inny port
+./streaming_server --threads 4          # Ręczne ustawienie liczby wątków
+./streaming_server --help               # Pomoc
 ```
 
 ## Benchmark

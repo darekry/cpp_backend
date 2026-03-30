@@ -26,6 +26,7 @@ enum class connection_state {
 
 // Manages a single WebSocket connection lifetime
 // Uses shared_from_this for async operation safety
+// Uses strand for thread-safe async operations in multi-threaded io_context
 class connection : public std::enable_shared_from_this<connection> {
 public:
     using message_handler = std::function<void(std::shared_ptr<connection>, const std::string&)>;
@@ -72,12 +73,13 @@ private:
     // Async write with queue for backpressure
     void do_write();
     
-    // Frame serialization and send
-    void send_frame(const frame& f);
+    // Frame serialization and send (internal - must be called within strand)
+    void send_frame_internal(const frame& f);
     
     // Random session ID for debugging and session tracking
     
     asio::ip::tcp::socket socket_;
+    asio::strand<asio::any_io_executor> strand_;  // Strand for thread-safe async operations
     server& server_;
     std::string id_;
     connection_state state_ = connection_state::connecting;

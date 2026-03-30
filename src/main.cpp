@@ -16,17 +16,55 @@
 #include <random>
 #include <unordered_map>
 #include <vector>
+#include <shared_mutex>
+#include <thread>
 
 using namespace streaming;
 
 // Global loaded app (single instance)
 static std::unique_ptr<app::loaded_app> g_app;
 
-// Per-session state: session_id -> app_state_t
+// Thread-safe per-session state: session_id -> app_state_t
 static std::unordered_map<std::string, app_state_t> session_states;
+static std::shared_mutex session_states_mutex;
 
-// Track if client signaled ready for binary messages (BINARY_MODE_READY received)
+// Thread-safe track if client signaled ready for binary messages
 static std::unordered_map<std::string, bool> session_binary_ready;
+static std::shared_mutex session_binary_ready_mutex;
+
+// Thread-safe session state helpers
+app_state_t get_session_state(const std::string& session_id) {
+    std::shared_lock lock(session_states_mutex);
+    auto it = session_states.find(session_id);
+    return it != session_states.end() ? it->second : nullptr;
+}
+
+void set_session_state(const std::string& session_id, app_state_t state) {
+    std::unique_lock lock(session_states_mutex);
+    session_states[session_id] = state;
+}
+
+void erase_session_state(const std::string& session_id) {
+    std::unique_lock lock(session_states_mutex);
+    session_states.erase(session_id);
+}
+
+// Thread-safe binary ready helpers
+bool is_binary_ready(const std::string& session_id) {
+    std::shared_lock lock(session_binary_ready_mutex);
+    auto it = session_binary_ready.find(session_id);
+    return it != session_binary_ready.end() ? it->second : false;
+}
+
+void set_binary_ready(const std::string& session_id, bool ready) {
+    std::unique_lock lock(session_binary_ready_mutex);
+    session_binary_ready[session_id] = ready;
+}
+
+void erase_binary_ready(const std::string& session_id) {
+    std::unique_lock lock(session_binary_ready_mutex);
+    session_binary_ready.erase(session_id);
+}
 
 // Random IDs prevent session hijacking and ensure uniqueness across restarts
 
@@ -102,6 +140,11 @@ int main(int argc, char* argv[]) {
         std::cout << "Starting Streaming WebSocket Server..." << std::endl;
         std::cout << "Port: " << opts.port << std::endl;
         
+        // Determine thread count
+        int thread_count = opts.threads > 0 ? opts.threads : std::thread::hardware_concurrency();
+        if (thread_count == 0) thread_count = 1;  // Fallback if hardware_concurrency() fails
+        std::cout << "IO Threads: " << thread_count << std::endl;
+        
         // Load single app
         app::app_loader loader;
         g_app = loader.load(opts.app_path);
@@ -125,18 +168,16 @@ int main(int argc, char* argv[]) {
             
             // Create app state via app's create_state()
             app_state_t app_state = g_app->vtable.create_state();
-            session_states[session_id] = app_state;
-            session_binary_ready[session_id] = false;  // Client not ready for binary yet
+            set_session_state(session_id, app_state);
+            set_binary_ready(session_id, false);  // Client not ready for binary yet
             
             // Set binary handler for this connection - ALL messages after handshake are binary
             conn->set_binary_handler([conn, session_id](std::shared_ptr<ws::connection>, const std::vector<uint8_t>& data) {
-                auto state_it = session_states.find(session_id);
-                if (state_it == session_states.end()) {
+                auto app_state = get_session_state(session_id);
+                if (!app_state) {
                     std::cerr << "Session not found: " << session_id << std::endl;
                     return;
                 }
-                
-                auto app_state = state_it->second;
                 
                 // Parse binary message
                 if (data.size() < 8) {
@@ -151,7 +192,7 @@ int main(int argc, char* argv[]) {
                     std::cout << "[BINARY_MODE_READY] Received from session " << session_id << std::endl;
                     
                     // Mark session as ready
-                    session_binary_ready[session_id] = true;
+                    set_binary_ready(session_id, true);
                     
                     // Build context for app
                     app_context_t ctx;
@@ -166,7 +207,7 @@ int main(int argc, char* argv[]) {
                 }
                 
                 // Check if session is in binary mode
-                if (!session_binary_ready[session_id]) {
+                if (!is_binary_ready(session_id)) {
                     std::cerr << "Session " << session_id << " not ready for binary messages" << std::endl;
                     return;
                 }
@@ -190,14 +231,14 @@ int main(int argc, char* argv[]) {
             
             // Set close handler to clean up session state and prevent memory leaks
             conn->set_close_handler([session_id](std::shared_ptr<ws::connection>) {
-                auto it = session_states.find(session_id);
-                if (it != session_states.end()) {
+                auto app_state = get_session_state(session_id);
+                if (app_state) {
                     // Destroy app state via app's destroy_state()
-                    g_app->vtable.destroy_state(it->second);
-                    session_states.erase(it);
+                    g_app->vtable.destroy_state(app_state);
+                    erase_session_state(session_id);
                     std::cout << "Session " << session_id << " closed" << std::endl;
                 }
-                session_binary_ready.erase(session_id);
+                erase_binary_ready(session_id);
             });
             
             // Send HELLO with supportsBinary flag (JSON mode - initial handshake only)
@@ -223,8 +264,20 @@ int main(int argc, char* argv[]) {
         // Begin accepting connections - non-blocking, integrates with ASIO event loop
         ws_server_ptr->start();
         
-        // Blocking call - ASIO processes all I/O events here
-        io_context.run();
+        // IO Thread Pool - run io_context on multiple threads
+        std::vector<std::thread> threads;
+        threads.reserve(thread_count);
+        
+        for (int i = 0; i < thread_count; ++i) {
+            threads.emplace_back([&io_context]() {
+                io_context.run();
+            });
+        }
+        
+        // Wait for all threads to complete
+        for (auto& t : threads) {
+            t.join();
+        }
         
     } catch (std::exception& e) {
         std::cerr << "Error: " << e.what() << std::endl;

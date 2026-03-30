@@ -93,7 +93,7 @@ System składa się z trzech głównych warstw:
 |---------|-------|--------------|
 | WebSocket | Własna implementacja | Cel edukacyjny, minimalizm |
 | Format komunikatów | Binary (z JSON bootstrap) | Redukcja rozmiaru ~65% |
-| Event Loop | Single-threaded (ASIO) | Prostota, wystarczająca wydajność |
+| Event Loop | **IO Thread Pool (ASIO)** | Wydajność wielordzeniowa, thread-safety |
 | Rendering | Server-driven | Minimalna logika klienta |
 | Aplikacje | .so ładowane dynamicznie | Rekompilacja bez restartu serwera |
 
