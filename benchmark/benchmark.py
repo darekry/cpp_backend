@@ -531,14 +531,18 @@ class WebSocketSession:
     
     async def send_counter_click(self) -> float:
         """
-        Wysyła USER_ACTION click na counter button.
+        Wysyła USER_ACTION click na counter button i czeka na odpowiedź.
         
         Counter button jest dostępny od razu po połączeniu (domyślny widok).
         Serwer odpowiada DATA_UPDATE z nową wartością licznika.
+        
+        Returns: RTT (Round-Trip Time) w sekundach
         """
         if not self.binary_mode:
             return 0.0
         
+        # Zapisz stan przed wysłaniem
+        responses_before = self.stats.responses_received
         start_time = time.time()
         
         # Zbuduj USER_ACTION dla counter-btn
@@ -551,9 +555,20 @@ class WebSocketSession:
         
         await self._send_ws_frame(writer.get_bytes())
         self.stats.requests_sent += 1
-        self.stats.latencies.append(time.time() - start_time)
         
-        return time.time() - start_time
+        # Czekaj na odpowiedź (z timeout)
+        timeout = 5.0  # 5 sekund timeout
+        wait_start = time.time()
+        while self.stats.responses_received <= responses_before:
+            if time.time() - wait_start > timeout:
+                self.stats.errors.append("Timeout waiting for response")
+                return time.time() - start_time
+            await asyncio.sleep(0.001)  # 1ms poll interval
+        
+        rtt = time.time() - start_time
+        self.stats.latencies.append(rtt)
+        
+        return rtt
     
     async def send_echo(self, text: str) -> float:
         """
@@ -809,21 +824,68 @@ class Benchmark:
         session: WebSocketSession,
         num_requests: int
     ) -> None:
-        """Wysyła requesty w sesji (counter click)."""
+        """Wysyła requesty w sesji (counter click) - RÓWNOLEGLE.
+        
+        Wysyła wszystkie requesty naraz, a następnie czeka na wszystkie odpowiedzi.
+        To pozwala na prawdziwe testowanie równoległych requestów.
+        """
+        # Zapisz stan przed wysłaniem
+        responses_before = session.stats.responses_received
+        
+        # Wyślij wszystkie requesty naraz (bez czekania na odpowiedź)
+        send_tasks = []
         for i in range(num_requests):
             try:
-                await session.send_counter_click()
-                # Krótka przerwa między requestami
-                await asyncio.sleep(0.01)
+                # Używamy _send_counter_click_async który nie czeka na odpowiedź
+                send_tasks.append(self._send_single_request(session))
             except Exception as e:
                 session.stats.errors.append(f"Send error: {e}")
+        
+        # Wyślij wszystkie requesty równolegle
+        if send_tasks:
+            await asyncio.gather(*send_tasks, return_exceptions=True)
+        
+        # Czekaj na wszystkie odpowiedzi (z timeout)
+        timeout = 10.0  # 10 sekund timeout na wszystkie odpowiedzi
+        wait_start = time.time()
+        expected_responses = responses_before + num_requests
+        while session.stats.responses_received < expected_responses:
+            if time.time() - wait_start > timeout:
+                session.stats.errors.append(
+                    f"Timeout: got {session.stats.responses_received - responses_before}/{num_requests} responses"
+                )
+                break
+            await asyncio.sleep(0.001)  # 1ms poll interval
+    
+    async def _send_single_request(self, session: WebSocketSession) -> float:
+        """Wysyła pojedynczy request bez czekania na odpowiedź.
+        
+        Zwraca czas wysłania (nie RTT).
+        """
+        if not session.binary_mode:
+            return 0.0
+        
+        start_time = time.time()
+        
+        # Zbuduj USER_ACTION dla counter-btn
+        writer = BinaryWriter(256)
+        writer.start_message(MsgType.USER_ACTION)
+        writer.write_string("counter-btn")  # component_id
+        writer.write_uint8(ActionCode.CLICK)  # action (uint8)
+        writer.write_map({"shiftKey": False, "ctrlKey": False, "altKey": False})
+        writer.end_message()
+        
+        await session._send_ws_frame(writer.get_bytes())
+        session.stats.requests_sent += 1
+        
+        return time.time() - start_time
 
 
 # =============================================================================
 # Stress Test - Zwiększanie obciążenia aż do upadku
 # =============================================================================
 
-async def stress_test(host: str, port: int, start_clients: int = 10, max_clients: int = 1000):
+async def stress_test(host: str, port: int, start_clients: int = 100, max_clients: int = 1000):
     """
     Stopniowo zwiększa obciążenie aż serwer przestanie odpowiadać.
     """
@@ -840,7 +902,7 @@ async def stress_test(host: str, port: int, start_clients: int = 10, max_clients
         benchmark = Benchmark(host, port)
         result = await benchmark.run(
             num_clients=current_clients,
-            requests_per_client=10,
+            requests_per_client=30,
             ramp_up=True
         )
         

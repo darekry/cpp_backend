@@ -71,7 +71,7 @@ static void init_counter_view(app_context_t* ctx, default_state* s) {
         .style("padding: 12px 24px; font-size: 16px; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer; margin: 10px;")
         .on("click"));
     
-    std::cout << "[default_app] Counter view initialized" << std::endl;
+    // std::cout << "[default_app] Counter view initialized" << std::endl;
 }
 
 static void handle_counter_action(app_context_t* ctx, default_state* s,
@@ -88,7 +88,7 @@ static void handle_counter_action(app_context_t* ctx, default_state* s,
             auto conn = app::get_connection(ctx);
             auto msg = binary::build_execute_script("alert('10!')");
             conn->send_binary(msg);
-            std::cout << "[default_app] Sent EXECUTE_SCRIPT: alert('10!')" << std::endl;
+            // std::cout << "[default_app] Sent EXECUTE_SCRIPT: alert('10!')" << std::endl;
         }
     }
 }
@@ -175,7 +175,7 @@ static void handle_echo_action(app_context_t* ctx, default_state* s,
         app::update_text(ctx, "echo-output", 
                         ("You typed: " + value).c_str());
         
-        std::cout << "[default_app] Echo: " << value << std::endl;
+        // std::cout << "[default_app] Echo: " << value << std::endl;
     }
 }
 

@@ -155,6 +155,26 @@ run: $(BIN_NAME) $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR)/default.so
 debug: CXXFLAGS += -g -O0 -DDEBUG
 debug: clean all
 
+# AddressSanitizer build (detects memory errors)
+asan: CXXFLAGS_BASE = -Wall -Wextra -std=c++23 -g -O1 -fsanitize=address -fno-omit-frame-pointer
+asan: LDFLAGS += -fsanitize=address
+asan: clean all
+
+# ThreadSanitizer build (detects data races)
+tsan: CXXFLAGS_BASE = -Wall -Wextra -std=c++23 -g -O1 -fsanitize=thread -fno-omit-frame-pointer
+tsan: LDFLAGS += -fsanitize=thread
+tsan: clean all
+
+# MemorySanitizer build (detects uninitialized reads - clang only)
+msan: CXXFLAGS_BASE = -Wall -Wextra -std=c++23 -g -O1 -fsanitize=memory -fno-omit-frame-pointer
+msan: LDFLAGS += -fsanitize=memory
+msan: clean all
+
+# UndefinedBehaviorSanitizer build
+ubsan: CXXFLAGS_BASE = -Wall -Wextra -std=c++23 -g -O1 -fsanitize=undefined -fno-omit-frame-pointer
+ubsan: LDFLAGS += -fsanitize=undefined
+ubsan: clean all
+
 # Install dependencies (Ubuntu/Debian)
 install-deps:
 	sudo apt update
@@ -164,4 +184,4 @@ install-deps:
 install-deps-fedora:
 	sudo dnf install -y gcc-c++ make asio-devel cjson-devel openssl-devel
 
-.PHONY: all generate minify clean run debug install-deps install-deps-fedora
+.PHONY: all generate minify clean run debug asan tsan msan ubsan install-deps install-deps-fedora

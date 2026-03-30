@@ -25,6 +25,12 @@ cpp_backend/
 ```
 
 ## Ostatnie Zmiany
+- 2026-03-30: **Naprawa blokującego asio::write() w WebSocket handshake**:
+  - Zaktualizowano `src/ws/connection.cpp` - zastąpiono synchroniczny `asio::write()` asynchronicznym `asio::async_write()` z callbackiem
+  - Zaktualizowano `src/ws/connection.hpp` - zmieniono `perform_handshake()` na `perform_handshake_async()`
+  - **Problem**: Blokujący `asio::write()` wewnątrz asynchronicznego handlera powodował deadlock przy ~300 jednoczesnych połączeniach
+  - **Rozwiązanie**: Użyto `asio::async_write()` z `asio::bind_executor(strand_, ...)` dla thread-safety
+  - **Status**: Serwer obsługuje teraz poprawnie masowe połączenia równoległe
 - 2026-03-30: **Architektura Wielowątkowości (IO Thread Pool)** - ZAIMPLEMENTOWANE:
   - Utworzono `.kilocode/rules/memory-bank/multithreading-architecture.md` - dokumentacja architektury
   - Zaktualizowano `src/main.cpp` - IO thread pool, thread-safe session state z `std::shared_mutex`

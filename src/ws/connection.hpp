@@ -61,7 +61,7 @@ public:
 private:
     // HTTP upgrade handshake per RFC 6455 section 4
     void do_handshake();
-    bool perform_handshake(const std::string& request_data);
+    void perform_handshake_async(const std::string& request_data);
     
     // Async read loop - continuously receives frames
     void do_read();

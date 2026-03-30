@@ -6,6 +6,7 @@
 #include <sstream>
 #include <iomanip>
 #include <algorithm>
+#include <mutex>
 #include <openssl/sha.h>
 #include <openssl/evp.h>
 #include <openssl/bio.h>
@@ -14,12 +15,16 @@
 std::string generate_session_id() {
     static std::random_device rd;
     static std::mt19937 gen(rd());
+    static std::mutex gen_mutex;  // Thread-safety for mt19937
     static const char* chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-    std::uniform_int_distribution<> dis(0, 35);
     
     std::string id;
-    for (int i = 0; i < 8; ++i) {
-        id += chars[dis(gen)];
+    {
+        std::lock_guard<std::mutex> lock(gen_mutex);
+        std::uniform_int_distribution<> dis(0, 35);
+        for (int i = 0; i < 8; ++i) {
+            id += chars[dis(gen)];
+        }
     }
     return id;
 }
@@ -133,7 +138,7 @@ std::string create_handshake_response(const std::string& accept_key, bool enable
 
 connection::connection(asio::ip::tcp::socket socket, server& parent)
     : socket_(std::move(socket))
-    , strand_(asio::make_strand(socket_.get_executor()))  // Use socket_ after move, not moved-from socket
+    , strand_(asio::make_strand(socket.get_executor()))  // Use socket BEFORE move - moved-from socket is undefined behavior
     , server_(parent)
     , id_(generate_session_id())
     , read_buffer_(4096)
@@ -205,24 +210,15 @@ void connection::do_handshake() {
                 }
                 
                 std::string request_data(reinterpret_cast<char*>(read_buffer_.data()), bytes_transferred);
-                
-                if (perform_handshake(request_data)) {
-                    state_ = connection_state::open;
-                    
-                    // Notify server after handshake completes - connection is now ready
-                    server_.on_handshake_complete(self);
-                    
-                    do_read();
-                } else {
-                    state_ = connection_state::closed;
-                }
+                perform_handshake_async(request_data);
             }));
 }
 
-bool connection::perform_handshake(const std::string& request_data) {
+void connection::perform_handshake_async(const std::string& request_data) {
     auto req = parse_handshake_request(request_data);
     if (!req) {
-        return false;
+        state_ = connection_state::closed;
+        return;
     }
     
     auto upgrade_it = req->headers.find("upgrade");
@@ -241,25 +237,39 @@ bool connection::perform_handshake(const std::string& request_data) {
     if (upgrade_it == req->headers.end() ||
         connection_it == req->headers.end() ||
         ws_key_it == req->headers.end()) {
-        return false;
+        state_ = connection_state::closed;
+        return;
     }
     
     std::string upgrade = to_lower(upgrade_it->second);
     
     if (upgrade != "websocket") {
-        return false;
+        state_ = connection_state::closed;
+        return;
     }
     
     std::string accept_key = compute_websocket_accept(ws_key_it->second);
-    
     std::string response = create_handshake_response(accept_key, enable_compression);
-    asio::write(socket_, asio::buffer(response));
     
-    if (enable_compression) {
-        init_compression();
-    }
-    
-    return true;
+    // Async write - non-blocking handshake response
+    auto self = shared_from_this();
+    asio::async_write(socket_, asio::buffer(response),
+        asio::bind_executor(strand_,
+            [this, self, enable_compression](std::error_code ec, size_t /*bytes*/) {
+                if (ec) {
+                    state_ = connection_state::closed;
+                    return;
+                }
+                
+                if (enable_compression) {
+                    init_compression();
+                }
+                
+                // Handshake complete - connection is now open
+                state_ = connection_state::open;
+                server_.on_handshake_complete(self);
+                do_read();
+            }));
 }
 
 void connection::do_read() {
@@ -285,8 +295,8 @@ void connection::handle_read(std::error_code ec, size_t bytes_transferred) {
         return;
     }
     
-    frame_buffer_.insert(frame_buffer_.end(), 
-                         read_buffer_.begin(), 
+    frame_buffer_.insert(frame_buffer_.end(),
+                         read_buffer_.begin(),
                          read_buffer_.begin() + bytes_transferred);
     
     while (!frame_buffer_.empty()) {

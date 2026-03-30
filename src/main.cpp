@@ -24,46 +24,57 @@ using namespace streaming;
 // Global loaded app (single instance)
 static std::unique_ptr<app::loaded_app> g_app;
 
-// Thread-safe per-session state: session_id -> app_state_t
-static std::unordered_map<std::string, app_state_t> session_states;
-static std::shared_mutex session_states_mutex;
+// Combined session data - reduces mutex contention from 2 locks to 1 per operation
+struct session_data {
+    app_state_t state = nullptr;
+    bool binary_ready = false;
+};
 
-// Thread-safe track if client signaled ready for binary messages
-static std::unordered_map<std::string, bool> session_binary_ready;
-static std::shared_mutex session_binary_ready_mutex;
+// Thread-safe per-session state: session_id -> session_data
+static std::unordered_map<std::string, session_data> sessions;
+static std::shared_mutex sessions_mutex;
 
-// Thread-safe session state helpers
+// Thread-safe session helpers - SINGLE mutex for all operations
 app_state_t get_session_state(const std::string& session_id) {
-    std::shared_lock lock(session_states_mutex);
-    auto it = session_states.find(session_id);
-    return it != session_states.end() ? it->second : nullptr;
+    std::shared_lock lock(sessions_mutex);
+    auto it = sessions.find(session_id);
+    return it != sessions.end() ? it->second.state : nullptr;
 }
 
 void set_session_state(const std::string& session_id, app_state_t state) {
-    std::unique_lock lock(session_states_mutex);
-    session_states[session_id] = state;
+    std::unique_lock lock(sessions_mutex);
+    sessions[session_id].state = state;
 }
 
 void erase_session_state(const std::string& session_id) {
-    std::unique_lock lock(session_states_mutex);
-    session_states.erase(session_id);
+    std::unique_lock lock(sessions_mutex);
+    sessions.erase(session_id);
 }
 
-// Thread-safe binary ready helpers
+// Thread-safe binary ready helpers - SAME mutex, no double-locking
 bool is_binary_ready(const std::string& session_id) {
-    std::shared_lock lock(session_binary_ready_mutex);
-    auto it = session_binary_ready.find(session_id);
-    return it != session_binary_ready.end() ? it->second : false;
+    std::shared_lock lock(sessions_mutex);
+    auto it = sessions.find(session_id);
+    return it != sessions.end() ? it->second.binary_ready : false;
 }
 
 void set_binary_ready(const std::string& session_id, bool ready) {
-    std::unique_lock lock(session_binary_ready_mutex);
-    session_binary_ready[session_id] = ready;
+    std::unique_lock lock(sessions_mutex);
+    sessions[session_id].binary_ready = ready;
 }
 
 void erase_binary_ready(const std::string& session_id) {
-    std::unique_lock lock(session_binary_ready_mutex);
-    session_binary_ready.erase(session_id);
+    // No-op - session_data is erased together with erase_session_state
+}
+
+// Combined operation - get both state and binary_ready in ONE lock
+std::pair<app_state_t, bool> get_session_data(const std::string& session_id) {
+    std::shared_lock lock(sessions_mutex);
+    auto it = sessions.find(session_id);
+    if (it == sessions.end()) {
+        return {nullptr, false};
+    }
+    return {it->second.state, it->second.binary_ready};
 }
 
 // Random IDs prevent session hijacking and ensure uniqueness across restarts
@@ -173,7 +184,8 @@ int main(int argc, char* argv[]) {
             
             // Set binary handler for this connection - ALL messages after handshake are binary
             conn->set_binary_handler([conn, session_id](std::shared_ptr<ws::connection>, const std::vector<uint8_t>& data) {
-                auto app_state = get_session_state(session_id);
+                // OPTIMIZATION: Get both state and binary_ready in ONE lock
+                auto [app_state, binary_ready] = get_session_data(session_id);
                 if (!app_state) {
                     std::cerr << "Session not found: " << session_id << std::endl;
                     return;
@@ -186,11 +198,8 @@ int main(int argc, char* argv[]) {
                 }
                 
                 uint8_t msg_type = data[1];  // Second byte is message type
-                
                 // Handle BINARY_MODE_READY - client signals it's ready for binary messages
                 if (msg_type == static_cast<uint8_t>(MsgType::BINARY_MODE_READY)) {
-                    std::cout << "[BINARY_MODE_READY] Received from session " << session_id << std::endl;
-                    
                     // Mark session as ready
                     set_binary_ready(session_id, true);
                     
@@ -201,13 +210,11 @@ int main(int argc, char* argv[]) {
                     
                     // Call app's init_ui()
                     g_app->vtable.init_ui(&ctx, app_state);
-                    std::cout << "[BINARY] Initialized app '" << g_app->name 
-                              << "' for session " << session_id << std::endl;
                     return;
                 }
                 
-                // Check if session is in binary mode
-                if (!is_binary_ready(session_id)) {
+                // Check if session is in binary mode (already have this from get_session_data)
+                if (!binary_ready) {
                     std::cerr << "Session " << session_id << " not ready for binary messages" << std::endl;
                     return;
                 }
@@ -236,26 +243,22 @@ int main(int argc, char* argv[]) {
                     // Destroy app state via app's destroy_state()
                     g_app->vtable.destroy_state(app_state);
                     erase_session_state(session_id);
-                    std::cout << "Session " << session_id << " closed" << std::endl;
                 }
                 erase_binary_ready(session_id);
             });
             
             // Send HELLO with supportsBinary flag (JSON mode - initial handshake only)
             conn->send(build_hello_message(session_id));
-            std::cout << "Sent HELLO with supportsBinary=true for session " << session_id << std::endl;
             
             // Send LOAD_JS_MODULE with binary client code (JSON mode - initial handshake only)
             // Uses cached message - built once, reused for all connections
             conn->send(get_load_js_module_message());
-            std::cout << "Sent LOAD_JS_MODULE (" << public_js_binary_client_js_len << " bytes) for session " << session_id << std::endl;
             
             // DO NOT initialize app yet - wait for BINARY_MODE_READY from client
             // The client will send BINARY_MODE_READY after:
             // 1. eval(LOAD_JS_MODULE.code)
             // 2. ws.binaryType = 'arraybuffer'
             // Then server can send binary LOAD_COMPONENT messages
-            std::cout << "Waiting for BINARY_MODE_READY from session " << session_id << std::endl;
         });
         
         std::cout << "Server ready at ws://localhost:" << opts.port << std::endl;

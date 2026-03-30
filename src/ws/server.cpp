@@ -1,5 +1,6 @@
 #include "server.hpp"
 #include <iostream>
+#include <system_error>
 
 namespace streaming {
 namespace ws {
@@ -7,6 +8,22 @@ namespace ws {
 server::server(asio::io_context& io_context, unsigned short port)
     : acceptor_(io_context, asio::ip::tcp::endpoint(asio::ip::tcp::v4(), port))
 {
+    // Set listen backlog to support high connection rates
+    // Default backlog is often ~128, which is too small for 300+ concurrent connections
+    asio::error_code ec;
+    acceptor_.listen(asio::socket_base::max_listen_connections, ec);
+    if (ec) {
+        std::cerr << "[ERROR] Failed to set listen backlog: " << ec.message() << std::endl;
+    } else {
+        std::cout << "[DEBUG] Listen backlog set to max ("
+                  << asio::socket_base::max_listen_connections << ")" << std::endl;
+    }
+    
+    // Enable SO_REUSEADDR to allow quick restart after shutdown
+    acceptor_.set_option(asio::ip::tcp::acceptor::reuse_address(true), ec);
+    if (ec) {
+        std::cerr << "[ERROR] Failed to set SO_REUSEADDR: " << ec.message() << std::endl;
+    }
 }
 
 server::~server() {
@@ -21,7 +38,12 @@ void server::start() {
 void server::do_accept() {
     acceptor_.async_accept(
         [this](std::error_code ec, asio::ip::tcp::socket socket) {
-            if (!ec) {
+            if (ec) {
+                // Log accept errors - critical for debugging "too many open files" etc.
+                std::cerr << "[ERROR] async_accept failed: " << ec.message()
+                          << " (code: " << ec.value() << ")" << std::endl;
+                // Continue accepting even on error - some errors are transient
+            } else {
                 handle_accept(ec, std::move(socket));
             }
             do_accept();
