@@ -1,14 +1,15 @@
 # Context: Streaming Frontend Framework
 
 ## Aktualny Stan
-🟢 **Aplikacja Chat zaimplementowana i gotowa do testów**
+🟢 **Gra Mars Base Simulator zaimplementowana i gotowa do testów**
 
 ## Struktura Projektu
 ```
 cpp_backend/
 ├── apps/
 │   ├── default.so            # Domyślna aplikacja (counter + echo)
-│   └── chat.so               # Aplikacja czatu wielopokojowego (NOWE)
+│   ├── chat.so               # Aplikacja czatu wielopokojowego
+│   └── mars_base.so          # Gra idle/simulation (NOWE)
 ├── lib/libstreaming.so       # Współdzielona biblioteka
 ├── benchmark/                # Skrypty do testowania wydajności
 │   └── benchmark.py          # Główny skrypt benchmark
@@ -17,7 +18,8 @@ cpp_backend/
 │   ├── app/                  # Infrastruktura ładowania .so
 │   ├── apps/                 # Kod źródłowy aplikacji
 │   │   ├── default_app.cpp   # Domyślna aplikacja
-│   │   └── chat_app.cpp      # Aplikacja czatu (NOWE)
+│   │   ├── chat_app.cpp      # Aplikacja czatu
+│   │   └── mars_base_app.cpp # Gra Mars Base (NOWE)
 │   ├── ws/                   # WebSocket
 │   ├── binary/               # Binary protocol (+ user_action.hpp)
 │   ├── ui/                   # UI elements
@@ -25,6 +27,14 @@ cpp_backend/
 ```
 
 ## Ostatnie Zmiany
+- 2026-03-31: **Gra Mars Base Simulator** - ZAIMPLEMENTOWANE:
+  - Utworzono `src/apps/mars_base_app.cpp` (~889 linii) - gra idle/simulation
+  - Dodano target `apps/mars_base.so` w Makefile
+  - Funkcjonalności: 7 struktur, 6 zasobów, tick system (1s), produkcja/zuzużycie, player contributions
+  - Architektura: global state (g_base, g_contributions, g_sessions) z `std::shared_mutex`
+  - Tick system: `std::thread` z `sleep_for(1s)` dla produkcji zasobów
+  - UI: Resource Dashboard, Build Panel, Base Grid (10x6), Event Log, Player List
+  - Uruchomienie: `./streaming_server --app ./apps/mars_base.so`
 - 2026-03-30: **Naprawa blokującego asio::write() w WebSocket handshake**:
   - Zaktualizowano `src/ws/connection.cpp` - zastąpiono synchroniczny `asio::write()` asynchronicznym `asio::async_write()` z callbackiem
   - Zaktualizowano `src/ws/connection.hpp` - zmieniono `perform_handshake()` na `perform_handshake_async()`
