@@ -30,13 +30,16 @@ typedef enum {
 // Contains everything the app needs to interact with the server
 struct app_context {
     // WebSocket connection for sending messages
-    void* connection;  // std::shared_ptr<ws::connection>* (opaque)
+    void* connection;  // std::shared_ptr<ws::connection>* or std::shared_ptr<ws::ssl_connection>* (opaque)
     
     // Session ID for logging/debugging
     const char* session_id;
     
+    // TLS connection flag - true if connection is ssl_connection, false if connection
+    bool is_tls_connection;
+    
     // Reserved for future use
-    void* reserved[4];
+    void* reserved[3];
 };
 
 // Version info for ABI compatibility

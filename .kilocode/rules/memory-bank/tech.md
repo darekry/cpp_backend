@@ -5,7 +5,7 @@
 ### Backend
 | Technologia | Wersja | Przeznaczenie |
 |-------------|--------|---------------|
-| **C++** | C++17 | Główny język implementacji |
+| **C++** | C++23 | Główny język implementacji |
 | **ASIO** | standalone | Asynchroniczny I/O |
 | **OpenSSL** | - | SHA1 dla WebSocket handshake |
 | **dlfcn** | POSIX | Dynamic loading (.so) - dlopen/dlsym |

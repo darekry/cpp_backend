@@ -189,4 +189,31 @@ install-deps:
 install-deps-fedora:
 	sudo dnf install -y gcc-c++ make asio-devel cjson-devel openssl-devel
 
-.PHONY: all generate minify clean run debug asan tsan msan ubsan install-deps install-deps-fedora
+# Generate TLS certificates for development using mkcert
+# mkcert automatically creates certificates trusted by the system
+# Install mkcert: https://github.com/FiloSottile/mkcert
+certs:
+	@mkdir -p certs
+	@echo "Checking mkcert availability..."
+	@if ! command -v mkcert >/dev/null 2>&1; then \
+		echo "ERROR: mkcert not found. Install it first:"; \
+		echo "  - Linux: https://github.com/FiloSottile/mkcert#installation"; \
+		echo "  - macOS: brew install mkcert"; \
+		echo "  - Windows: choco install mkcert"; \
+		exit 1; \
+	fi
+	@echo "Installing mkcert CA (if not already installed)..."
+	@mkcert -install 2>/dev/null || true
+	@echo "Generating certificates for localhost, *.localhost, 127.0.0.1..."
+	@mkcert -key-file certs/server.key -cert-file certs/server.crt \
+		localhost "*.localhost" 127.0.0.1 ::1
+	@chmod 600 certs/server.key
+	@chmod 644 certs/server.crt
+	@echo "Generated: certs/server.crt, certs/server.key"
+	@echo "Certificates are automatically trusted by your system!"
+
+# Run with TLS enabled
+run-tls: $(BIN_NAME) $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR)/default.so certs
+	./$(BIN_NAME) --tls --cert ./certs/server.crt --key ./certs/server.key
+
+.PHONY: all generate minify clean run debug asan tsan msan ubsan install-deps install-deps-fedora certs run-tls

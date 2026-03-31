@@ -64,5 +64,15 @@ void element::send(std::shared_ptr<ws::connection> conn) const {
     conn->send_binary(msg);
 }
 
+void element::send_ssl(std::shared_ptr<ws::ssl_connection> conn) const {
+    if (!conn) {
+        std::cerr << "[UI] Error: null ssl_connection in element::send_ssl()" << std::endl;
+        return;
+    }
+    
+    auto msg = binary::build_load_component(comp_);
+    conn->send_binary(msg);
+}
+
 } // namespace ui
 } // namespace streaming

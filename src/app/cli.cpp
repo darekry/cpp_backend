@@ -34,6 +34,23 @@ bool parse(int argc, char* argv[], options& opts) {
             }
             opts.threads = std::stoi(argv[++i]);
         }
+        else if (strcmp(arg, "--tls") == 0) {
+            opts.tls_enabled = true;
+        }
+        else if (strcmp(arg, "--cert") == 0) {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: --cert requires a path argument" << std::endl;
+                return false;
+            }
+            opts.cert_path = argv[++i];
+        }
+        else if (strcmp(arg, "--key") == 0) {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: --key requires a path argument" << std::endl;
+                return false;
+            }
+            opts.key_path = argv[++i];
+        }
         else {
             std::cerr << "Unknown argument: " << arg << std::endl;
             return false;
@@ -48,11 +65,15 @@ void print_usage(const char* program_name) {
               << "  -a, --app <path>     Path to app .so (default: ./apps/default.so)\n"
               << "  -p, --port <number>  WebSocket port (default: 8089)\n"
               << "  -t, --threads <num>  IO threads (default: auto = hardware_concurrency)\n"
+              << "  --tls                Enable TLS/WSS\n"
+              << "  --cert <path>        TLS certificate path (default: ./certs/server.crt)\n"
+              << "  --key <path>         TLS private key path (default: ./certs/server.key)\n"
               << "  -h, --help           Show this help\n\n"
               << "Examples:\n"
               << "  " << program_name << "\n"
               << "  " << program_name << " --app ./my_app.so\n"
-              << "  " << program_name << " --port 9000 --threads 4\n";
+              << "  " << program_name << " --port 9000 --threads 4\n"
+              << "  " << program_name << " --tls --cert ./certs/server.crt --key ./certs/server.key\n";
 }
 
 } // namespace cli

@@ -16,3 +16,4 @@ streaming_server
 Thumbs.db
 binary-client.min.js
 binary_client_js.hpp
+certs/

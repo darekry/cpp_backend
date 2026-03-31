@@ -9,8 +9,9 @@
 <div id="app"></div>
 <script>
 (function(){
-// Connect directly to WebSocket server on port 8089
-var ws=new WebSocket('ws://localhost:8089');
+// Auto-detect WebSocket protocol (ws:// or wss://) based on page protocol
+var wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'wss:';
+var ws=new WebSocket(wsProtocol+'//localhost:8089');
 var protocol=null;
 ws.onmessage=function(e){
  if(e.data instanceof ArrayBuffer){

@@ -3,6 +3,7 @@
 
 #include "../binary/message_builders.hpp"
 #include "../ws/connection.hpp"
+#include "../ws/ssl_connection.hpp"
 #include <string>
 #include <memory>
 
@@ -61,6 +62,17 @@ private:
 inline void update_text(std::shared_ptr<ws::connection> conn, 
                         const std::string& component_id,
                         const std::string& text) {
+    if (!conn) return;
+    auto msg = binary::build_update_component_text(component_id, text);
+    conn->send_binary(msg);
+}
+
+/**
+ * Quick helper to update text content over SSL connection.
+ */
+inline void update_text_ssl(std::shared_ptr<ws::ssl_connection> conn, 
+                            const std::string& component_id,
+                            const std::string& text) {
     if (!conn) return;
     auto msg = binary::build_update_component_text(component_id, text);
     conn->send_binary(msg);

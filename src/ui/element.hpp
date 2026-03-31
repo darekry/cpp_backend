@@ -4,6 +4,7 @@
 #include "../components/component.hpp"
 #include "../binary/message_builders.hpp"
 #include "../ws/connection.hpp"
+#include "../ws/ssl_connection.hpp"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,6 +59,9 @@ public:
     
     // Build and send LOAD_COMPONENT message through connection
     void send(std::shared_ptr<ws::connection> conn) const;
+    
+    // Build and send LOAD_COMPONENT message through SSL connection
+    void send_ssl(std::shared_ptr<ws::ssl_connection> conn) const;
     
     // Get underlying component (for advanced use)
     const components::component& get_component() const noexcept { return comp_; }

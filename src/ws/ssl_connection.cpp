@@ -1,0 +1,456 @@
+#include "ssl_connection.hpp"
+#include "ssl_server.hpp"
+#include <iostream>
+#include <map>
+#include <random>
+#include <sstream>
+#include <iomanip>
+#include <algorithm>
+#include <mutex>
+#include <openssl/sha.h>
+#include <openssl/evp.h>
+#include <openssl/bio.h>
+#include <openssl/buffer.h>
+
+// Shared session ID generator (same as in connection.cpp)
+extern std::string generate_session_id();
+
+namespace streaming {
+namespace ws {
+
+namespace {
+
+std::string to_lower(const std::string& str) {
+    std::string result = str;
+    for (char& c : result) c = std::tolower(c);
+    return result;
+}
+
+std::string base64_encode(const unsigned char* data, size_t len) {
+    BIO* bio = BIO_new(BIO_s_mem());
+    BIO* b64 = BIO_new(BIO_f_base64());
+    BIO_set_flags(b64, BIO_FLAGS_BASE64_NO_NL);
+    BIO_push(b64, bio);
+    
+    BIO_write(b64, data, len);
+    BIO_flush(b64);
+    
+    BUF_MEM* buffer_ptr;
+    BIO_get_mem_ptr(b64, &buffer_ptr);
+    
+    std::string result(buffer_ptr->data, buffer_ptr->length);
+    BIO_free_all(b64);
+    
+    return result;
+}
+
+std::string compute_websocket_accept(const std::string& key) {
+    const std::string magic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    std::string combined = key + magic;
+    
+    unsigned char sha1_hash[SHA_DIGEST_LENGTH];
+    SHA1(reinterpret_cast<const unsigned char*>(combined.c_str()), combined.length(), sha1_hash);
+    
+    return base64_encode(sha1_hash, SHA_DIGEST_LENGTH);
+}
+
+struct simple_request {
+    std::string method;
+    std::string path;
+    std::string version;
+    std::map<std::string, std::string> headers;
+};
+
+std::optional<simple_request> parse_handshake_request(const std::string& raw_data) {
+    simple_request req;
+    
+    size_t pos = 0;
+    size_t line_end = raw_data.find("\r\n");
+    if (line_end == std::string::npos) return std::nullopt;
+    
+    std::string request_line = raw_data.substr(0, line_end);
+    pos = line_end + 2;
+    
+    size_t space1 = request_line.find(' ');
+    if (space1 == std::string::npos) return std::nullopt;
+    size_t space2 = request_line.find(' ', space1 + 1);
+    if (space2 == std::string::npos) return std::nullopt;
+    
+    req.method = request_line.substr(0, space1);
+    req.path = request_line.substr(space1 + 1, space2 - space1 - 1);
+    req.version = request_line.substr(space2 + 1);
+    
+    while (pos < raw_data.length()) {
+        line_end = raw_data.find("\r\n", pos);
+        if (line_end == std::string::npos) break;
+        
+        std::string line = raw_data.substr(pos, line_end - pos);
+        pos = line_end + 2;
+        
+        if (line.empty()) break;
+        
+        size_t colon = line.find(':');
+        if (colon != std::string::npos) {
+            std::string name = to_lower(line.substr(0, colon));
+            std::string value = line.substr(colon + 1);
+            
+            size_t value_start = value.find_first_not_of(" \t");
+            if (value_start != std::string::npos) {
+                value = value.substr(value_start);
+            }
+            
+            req.headers[name] = value;
+        }
+    }
+    
+    return req;
+}
+
+std::string create_handshake_response(const std::string& accept_key, bool enable_compression) {
+    std::ostringstream oss;
+    oss << "HTTP/1.1 101 Switching Protocols\r\n";
+    oss << "Upgrade: websocket\r\n";
+    oss << "Connection: Upgrade\r\n";
+    oss << "Sec-WebSocket-Accept: " << accept_key << "\r\n";
+    if (enable_compression) {
+        oss << "Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover\r\n";
+    }
+    oss << "\r\n";
+    return oss.str();
+}
+
+} // anonymous namespace
+
+ssl_connection::ssl_connection(asio::ssl::stream<asio::ip::tcp::socket> socket, ssl_server& parent)
+    : socket_(std::move(socket))
+    , strand_(asio::make_strand(socket_.get_executor()))
+    , server_(parent)
+    , id_(generate_session_id())
+    , read_buffer_(4096)
+{
+}
+
+ssl_connection::~ssl_connection() {
+    cleanup_compression();
+    if (state_ != connection_state::closed) {
+        state_ = connection_state::closed;
+    }
+}
+
+void ssl_connection::start() {
+    do_ssl_handshake();
+}
+
+void ssl_connection::send(const std::string& message) {
+    if (state_ != connection_state::open) {
+        return;
+    }
+    
+    auto self = shared_from_this();
+    asio::post(strand_, [this, self, message]() {
+        if (state_ != connection_state::open) return;
+        frame f = frame_parser::create_text_frame(message);
+        send_frame_internal(f);
+    });
+}
+
+void ssl_connection::send_binary(const std::vector<uint8_t>& data) {
+    if (state_ != connection_state::open) {
+        return;
+    }
+    
+    auto self = shared_from_this();
+    asio::post(strand_, [this, self, data]() {
+        if (state_ != connection_state::open) return;
+        frame f = frame_parser::create_binary_frame(data);
+        send_frame_internal(f);
+    });
+}
+
+void ssl_connection::close(uint16_t code, const std::string& reason) {
+    if (state_ == connection_state::closed || state_ == connection_state::closing) {
+        return;
+    }
+    
+    auto self = shared_from_this();
+    asio::post(strand_, [this, self, code, reason]() {
+        if (state_ == connection_state::closed || state_ == connection_state::closing) return;
+        state_ = connection_state::closing;
+        frame f = frame_parser::create_close_frame(code, reason);
+        send_frame_internal(f);
+    });
+}
+
+// ==================== SSL Handshake ====================
+// TLS handshake must complete BEFORE WebSocket handshake
+
+void ssl_connection::do_ssl_handshake() {
+    auto self = shared_from_this();
+    socket_.async_handshake(asio::ssl::stream_base::server,
+        asio::bind_executor(strand_,
+            [this, self](std::error_code ec) {
+                if (ec) {
+                    std::cerr << "[ERROR] SSL handshake failed for " << id_ 
+                              << ": " << ec.message() << std::endl;
+                    state_ = connection_state::closed;
+                    return;
+                }
+                
+                // SSL handshake complete - now do WebSocket handshake
+                // state_ remains 'connecting' until WebSocket handshake completes
+                do_handshake();
+            }));
+}
+
+// ==================== WebSocket Handshake ====================
+// Same as regular connection, but uses SSL socket
+
+void ssl_connection::do_handshake() {
+    auto self = shared_from_this();
+    socket_.async_read_some(asio::buffer(read_buffer_),
+        asio::bind_executor(strand_,
+            [this, self](std::error_code ec, size_t bytes_transferred) {
+                if (ec) {
+                    state_ = connection_state::closed;
+                    return;
+                }
+                
+                std::string request_data(reinterpret_cast<char*>(read_buffer_.data()), bytes_transferred);
+                perform_handshake_async(request_data);
+            }));
+}
+
+void ssl_connection::perform_handshake_async(const std::string& request_data) {
+    auto req = parse_handshake_request(request_data);
+    if (!req) {
+        state_ = connection_state::closed;
+        return;
+    }
+    
+    auto upgrade_it = req->headers.find("upgrade");
+    auto connection_it = req->headers.find("connection");
+    auto ws_key_it = req->headers.find("sec-websocket-key");
+    
+    bool enable_compression = false;
+    auto ws_extensions_it = req->headers.find("sec-websocket-extensions");
+    if (ws_extensions_it != req->headers.end()) {
+        std::string ext_value = to_lower(ws_extensions_it->second);
+        if (ext_value.find("permessage-deflate") != std::string::npos) {
+            enable_compression = true;
+        }
+    }
+    
+    if (upgrade_it == req->headers.end() ||
+        connection_it == req->headers.end() ||
+        ws_key_it == req->headers.end()) {
+        state_ = connection_state::closed;
+        return;
+    }
+    
+    std::string upgrade = to_lower(upgrade_it->second);
+    
+    if (upgrade != "websocket") {
+        state_ = connection_state::closed;
+        return;
+    }
+    
+    std::string accept_key = compute_websocket_accept(ws_key_it->second);
+    std::string response = create_handshake_response(accept_key, enable_compression);
+    
+    auto self = shared_from_this();
+    asio::async_write(socket_, asio::buffer(response),
+        asio::bind_executor(strand_,
+            [this, self, enable_compression](std::error_code ec, size_t /*bytes*/) {
+                if (ec) {
+                    state_ = connection_state::closed;
+                    return;
+                }
+                
+                if (enable_compression) {
+                    init_compression();
+                }
+                
+                state_ = connection_state::open;
+                server_.on_handshake_complete(self);
+                do_read();
+            }));
+}
+
+void ssl_connection::do_read() {
+    auto self = shared_from_this();
+    socket_.async_read_some(asio::buffer(read_buffer_),
+        asio::bind_executor(strand_,
+            [this, self](std::error_code ec, size_t bytes_transferred) {
+                if (ec) {
+                    state_ = connection_state::closed;
+                    if (close_handler_) {
+                        close_handler_(self);
+                    }
+                    return;
+                }
+                
+                handle_read(ec, bytes_transferred);
+            }));
+}
+
+void ssl_connection::handle_read(std::error_code ec, size_t bytes_transferred) {
+    if (ec) {
+        state_ = connection_state::closed;
+        return;
+    }
+    
+    frame_buffer_.insert(frame_buffer_.end(),
+                         read_buffer_.begin(),
+                         read_buffer_.begin() + bytes_transferred);
+    
+    while (!frame_buffer_.empty()) {
+        auto f = frame_parser::parse(frame_buffer_.data(), frame_buffer_.size());
+        
+        if (!f) {
+            break;
+        }
+        
+        size_t consumed = frame_parser::frame_size(f->payload_len, f->mask);
+        frame_buffer_.erase(frame_buffer_.begin(), frame_buffer_.begin() + consumed);
+        
+        handle_frame(*f);
+    }
+    
+    if (state_ == connection_state::open) {
+        do_read();
+    }
+}
+
+void ssl_connection::handle_frame(const frame& f) {
+    switch (f.op) {
+        case opcode::text: {
+            std::vector<uint8_t> payload = f.payload;
+            if (f.rsv1 && f.payload_len > 0) {
+                payload = decompress_frame(f.payload.data(), f.payload.size());
+            }
+            
+            std::string message(payload.begin(), payload.end());
+            if (message_handler_) {
+                message_handler_(shared_from_this(), message);
+            }
+            break;
+        }
+        
+        case opcode::binary: {
+            std::vector<uint8_t> payload = f.payload;
+            if (f.rsv1 && f.payload_len > 0) {
+                payload = decompress_frame(f.payload.data(), f.payload.size());
+            }
+            
+            if (binary_handler_) {
+                binary_handler_(shared_from_this(), payload);
+            }
+            break;
+        }
+        
+        case opcode::close: {
+            if (state_ == connection_state::closing) {
+                state_ = connection_state::closed;
+            } else {
+                close();
+            }
+            break;
+        }
+        
+        case opcode::ping: {
+            frame pong = frame_parser::create_pong_frame();
+            send_frame_internal(pong);
+            break;
+        }
+        
+        default:
+            break;
+    }
+}
+
+void ssl_connection::send_frame_internal(const frame& f) {
+    auto data = frame_parser::serialize(f);
+    
+    bool write_in_progress = !write_queue_.empty();
+    write_queue_.push_back(std::move(data));
+    
+    if (!write_in_progress) {
+        do_write();
+    }
+}
+
+void ssl_connection::do_write() {
+    auto self = shared_from_this();
+    asio::async_write(socket_, asio::buffer(write_queue_.front()),
+        asio::bind_executor(strand_,
+            [this, self](std::error_code ec, std::size_t /*bytes*/) {
+                if (ec) {
+                    state_ = connection_state::closed;
+                    return;
+                }
+                
+                write_queue_.pop_front();
+                
+                if (!write_queue_.empty()) {
+                    do_write();
+                }
+            }));
+}
+
+// ==================== Per-message Deflate ====================
+
+void ssl_connection::init_compression() {
+    inflate_stream_.zalloc = Z_NULL;
+    inflate_stream_.zfree = Z_NULL;
+    inflate_stream_.opaque = Z_NULL;
+    
+    int ret = inflateInit2(&inflate_stream_, -15);
+    if (ret != Z_OK) {
+        compression_enabled_ = false;
+        return;
+    }
+    
+    compression_enabled_ = true;
+}
+
+void ssl_connection::cleanup_compression() {
+    if (compression_enabled_) {
+        inflateEnd(&inflate_stream_);
+        compression_enabled_ = false;
+    }
+}
+
+std::vector<uint8_t> ssl_connection::decompress_frame(const uint8_t* data, size_t len) {
+    if (!compression_enabled_) {
+        return std::vector<uint8_t>(data, data + len);
+    }
+    
+    inflateReset(&inflate_stream_);
+    
+    inflate_stream_.next_in = const_cast<uint8_t*>(data);
+    inflate_stream_.avail_in = len;
+    
+    std::vector<uint8_t> output;
+    uint8_t buffer[4096];
+    
+    do {
+        inflate_stream_.next_out = buffer;
+        inflate_stream_.avail_out = sizeof(buffer);
+        
+        int ret = inflate(&inflate_stream_, Z_SYNC_FLUSH);
+        
+        if (ret != Z_OK && ret != Z_STREAM_END) {
+            inflateReset(&inflate_stream_);
+            return std::vector<uint8_t>(data, data + len);
+        }
+        
+        size_t written = sizeof(buffer) - inflate_stream_.avail_out;
+        output.insert(output.end(), buffer, buffer + written);
+        
+    } while (inflate_stream_.avail_out == 0);
+    
+    return output;
+}
+
+} // namespace ws
+} // namespace streaming
