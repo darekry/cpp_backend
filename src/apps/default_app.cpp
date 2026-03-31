@@ -30,9 +30,8 @@ struct default_state {
 // =============================================================================
 
 static void remove_component(app_context_t* ctx, const char* id) {
-    auto conn = app::get_connection(ctx);
     auto msg = binary::build_remove_component(id);
-    conn->send_binary(msg);
+    app::send_binary(ctx, msg);  // Transparent TLS/non-TLS
 }
 
 // =============================================================================
@@ -85,9 +84,8 @@ static void handle_counter_action(app_context_t* ctx, default_state* s,
         
         // Execute script when counter reaches 10
         if (s->counter == 10) {
-            auto conn = app::get_connection(ctx);
             auto msg = binary::build_execute_script("alert('10!')");
-            conn->send_binary(msg);
+            app::send_binary(ctx, msg);  // Transparent TLS/non-TLS
             // std::cout << "[default_app] Sent EXECUTE_SCRIPT: alert('10!')" << std::endl;
         }
     }
