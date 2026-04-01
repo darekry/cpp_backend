@@ -24,6 +24,18 @@ using namespace streaming;
 constexpr size_t MAX_HISTORY_SIZE = 50;
 constexpr size_t MAX_INPUT_LENGTH = 256;
 
+// Component IDs for fast routing (API v1.5)
+enum ComponentId : uint32_t {
+    CID_NICK_INPUT = 1,      // Login view - nick input
+    CID_JOIN_BTN = 2,        // Login view - join button
+    CID_LOGOUT_BTN = 3,      // Rooms view - logout button
+    CID_MESSAGE_INPUT = 4,   // Chat view - message input
+    CID_SEND_BTN = 5,        // Chat view - send button
+    CID_LEAVE_BTN = 6,       // Chat view - leave button
+    // Room join buttons use base + room index (100-199)
+    CID_ROOM_JOIN_BASE = 100
+};
+
 // CSS Styles
 constexpr const char* STYLE_CONTAINER = "max-width: 800px; margin: 0 auto; padding: 20px; font-family: Arial, sans-serif;";
 constexpr const char* STYLE_HEADER = "display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #eee;";
@@ -311,6 +323,7 @@ static void init_login_view(app_context_t* ctx, chat_state* s) {
         .attr("type", "text")
         .attr("placeholder", "Wpisz nick...")
         .style("padding: 12px; font-size: 16px; border: 2px solid #007bff; border-radius: 4px; width: 300px; text-align: center;")
+        .numeric_id(CID_NICK_INPUT)
         .on("input")
         .on("keydown"));
     
@@ -319,6 +332,7 @@ static void init_login_view(app_context_t* ctx, chat_state* s) {
         .parent("login-container")
         .text("Dołącz do czatu")
         .style(std::string(STYLE_BUTTON) + "margin-top: 20px; font-size: 16px; padding: 12px 30px;")
+        .numeric_id(CID_JOIN_BTN)
         .on("click"));
     
     std::cout << "[chat_app] Login view initialized" << std::endl;
@@ -395,6 +409,7 @@ static void init_rooms_view(app_context_t* ctx, chat_state* s) {
         .parent("header-bar")
         .text("Wyloguj")
         .style(STYLE_BUTTON_SECONDARY)
+        .numeric_id(CID_LOGOUT_BTN)
         .on("click"));
     
     // Title
@@ -441,11 +456,13 @@ static void init_rooms_view(app_context_t* ctx, chat_state* s) {
                 .text(room.description)
                 .style("font-size: 12px; color: #666; margin-top: 4px;"));
             
-            // Join button
+            // Join button - numeric_id = CID_ROOM_JOIN_BASE + room_index
+            uint32_t room_numeric_id = CID_ROOM_JOIN_BASE + static_cast<uint32_t>(std::distance(g_rooms.begin(), g_rooms.find(room_id)));
             app::send_element(ctx, ui::elements::button(join_btn_id)
                 .parent(room_item_id)
                 .text("Dołącz")
                 .style(STYLE_BUTTON)
+                .numeric_id(room_numeric_id)
                 .on("click"));
         }
     }
@@ -549,6 +566,7 @@ static void init_chat_view(app_context_t* ctx, chat_state* s) {
         .parent("header-bar")
         .text("Wyjdź")
         .style(STYLE_BUTTON_SECONDARY)
+        .numeric_id(CID_LEAVE_BTN)
         .on("click"));
     
     // Chat container
@@ -597,6 +615,7 @@ static void init_chat_view(app_context_t* ctx, chat_state* s) {
         .attr("type", "text")
         .attr("placeholder", "Napisz wiadomość...")
         .style("flex: 1; " + std::string(STYLE_INPUT))
+        .numeric_id(CID_MESSAGE_INPUT)
         .on("input")
         .on("keydown"));
     
@@ -605,6 +624,7 @@ static void init_chat_view(app_context_t* ctx, chat_state* s) {
         .parent("input-container")
         .text("Wyślij")
         .style(STYLE_BUTTON)
+        .numeric_id(CID_SEND_BTN)
         .on("click"));
     
     std::cout << "[chat_app] Chat view initialized for room: " << s->current_room << std::endl;
@@ -728,24 +748,19 @@ void app_init_ui(app_context_t* ctx, app_state_t state) {
 }
 
 void app_handle_action(app_context_t* ctx, app_state_t state,
-                      const char* component_id, uint8_t action,
-                      const char* data) {
+                      uint32_t numeric_id,
+                      uint8_t action, const char* data) {
     auto* s = static_cast<chat_state*>(state);
     
-    if (!s || !component_id) return;
-    
-    std::string cid = component_id;
+    if (!s) return;
     
     // Handle input events - store value in state
     if (action == APP_ACTION_INPUT) {
         // Extract value from binary data using helper function
         std::string value = app::get_action_string(data, "value", "");
         
-        // Store based on input ID
-        if (cid == "nick-input") {
-            s->pending_input = value;
-        }
-        else if (cid == "message-input") {
+        // Store based on numeric_id
+        if (numeric_id == CID_NICK_INPUT || numeric_id == CID_MESSAGE_INPUT) {
             s->pending_input = value;
         }
         return;
@@ -758,11 +773,11 @@ void app_handle_action(app_context_t* ctx, app_state_t state,
         bool is_enter = (key == "Enter");
         
         if (is_enter) {
-            if (s->current_view == View::LOGIN && cid == "nick-input") {
+            if (s->current_view == View::LOGIN && numeric_id == CID_NICK_INPUT) {
                 handle_set_nick(ctx, s, s->pending_input);
                 return;
             }
-            if (s->current_view == View::CHAT && cid == "message-input") {
+            if (s->current_view == View::CHAT && numeric_id == CID_MESSAGE_INPUT) {
                 handle_send_message(ctx, s, s->pending_input);
                 return;
             }
@@ -770,11 +785,11 @@ void app_handle_action(app_context_t* ctx, app_state_t state,
         return;
     }
     
-    // Handle click events based on current view
+    // Handle click events based on numeric_id
     if (action == APP_ACTION_CLICK) {
         // LOGIN view
         if (s->current_view == View::LOGIN) {
-            if (cid == "join-btn") {
+            if (numeric_id == CID_JOIN_BTN) {
                 handle_set_nick(ctx, s, s->pending_input);
             }
             return;
@@ -782,22 +797,31 @@ void app_handle_action(app_context_t* ctx, app_state_t state,
         
         // ROOMS view
         if (s->current_view == View::ROOMS) {
-            if (cid == "logout-btn") {
+            if (numeric_id == CID_LOGOUT_BTN) {
                 handle_logout(ctx, s);
             }
-            else if (cid.substr(0, 14) == "room-join-btn-") {
-                std::string room_id = cid.substr(14);
-                handle_join_room(ctx, s, room_id);
+            else if (numeric_id >= CID_ROOM_JOIN_BASE && numeric_id < CID_ROOM_JOIN_BASE + 100) {
+                // Room join button - extract room index
+                uint32_t room_index = numeric_id - CID_ROOM_JOIN_BASE;
+                // Get room_id from index
+                std::shared_lock lock(g_rooms_mutex);
+                if (room_index < g_rooms.size()) {
+                    auto it = g_rooms.begin();
+                    std::advance(it, room_index);
+                    std::string room_id = it->first;
+                    lock.unlock();
+                    handle_join_room(ctx, s, room_id);
+                }
             }
             return;
         }
         
         // CHAT view
         if (s->current_view == View::CHAT) {
-            if (cid == "send-btn") {
+            if (numeric_id == CID_SEND_BTN) {
                 handle_send_message(ctx, s, s->pending_input);
             }
-            else if (cid == "leave-btn") {
+            else if (numeric_id == CID_LEAVE_BTN) {
                 handle_leave_room(ctx, s);
             }
             return;

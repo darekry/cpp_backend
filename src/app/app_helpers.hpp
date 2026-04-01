@@ -54,9 +54,10 @@ inline void send_element(app_context_t* ctx, const ui::element& elem) {
     send_binary(ctx, msg);
 }
 
-// Helper to update text - works with both TLS and non-TLS
-inline void update_text(app_context_t* ctx, const char* id, const char* text) {
-    auto msg = binary::build_update_component_text(id, text);
+// Helper to update text by numeric_id - works with both TLS and non-TLS
+// v1.5: Use numeric_id instead of string id
+inline void update_text(app_context_t* ctx, uint32_t numeric_id, const char* text) {
+    auto msg = binary::build_update_component_text(numeric_id, text);
     send_binary(ctx, msg);
 }
 

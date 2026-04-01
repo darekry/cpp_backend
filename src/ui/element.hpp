@@ -90,6 +90,10 @@ public:
     // Sends as FLOAT64 in binary protocol - no string conversion
     element& value(double val);
     
+    // Set numeric ID for fast action routing (v1.4)
+    // When set, USER_ACTION includes this ID for O(1) routing in app_handle_action()
+    element& numeric_id(uint32_t id);
+    
     // Build and send LOAD_COMPONENT message through connection
     void send(std::shared_ptr<ws::connection> conn) const;
     

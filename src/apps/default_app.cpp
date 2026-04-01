@@ -13,7 +13,7 @@
 using namespace streaming;
 
 // =============================================================================
-// Component numeric IDs for fast routing (v1.4)
+// Component numeric IDs for fast routing (v1.5)
 // =============================================================================
 
 enum ComponentId : uint32_t {
@@ -28,7 +28,15 @@ enum ComponentId : uint32_t {
     CID_NAV_COUNTER_BTN = 8,
     CID_NAV_ECHO_BTN = 9,
     CID_NAV_NEW_UI_BTN = 10,
-    CID_SWITCH_COUNTER_FROM_NEW = 11
+    CID_SWITCH_COUNTER_FROM_NEW = 11,
+    // Elements that receive updates (v1.5)
+    CID_VIEW_CONTAINER = 100,   // For view switching (REMOVE_COMPONENT)
+    CID_ECHO_OUTPUT = 101,      // echo-output div
+    CID_CHECKBOX_STATUS = 102,  // checkbox-status span
+    CID_SELECT_STATUS = 103,    // select-status span
+    CID_VOLUME_VALUE = 104,     // volume-value span
+    CID_PROGRESS_VALUE = 105,   // progress-value span
+    CID_DEMO_PROGRESS = 106     // demo-progress element
 };
 
 // =============================================================================
@@ -54,8 +62,9 @@ struct default_state {
 // Helper: Remove component (for view switching)
 // =============================================================================
 
-static void remove_component(app_context_t* ctx, const char* id) {
-    auto msg = binary::build_remove_component(id);
+// Remove component by numeric_id (v1.5)
+static void remove_component(app_context_t* ctx, uint32_t numeric_id) {
+    auto msg = binary::build_remove_component(numeric_id);
     app::send_binary(ctx, msg);  // Transparent TLS/non-TLS
 }
 
@@ -64,9 +73,10 @@ static void remove_component(app_context_t* ctx, const char* id) {
 // =============================================================================
 
 static void init_counter_view(app_context_t* ctx, default_state* s) {
-    // Container
+    // Container (v1.5: numeric_id for REMOVE_COMPONENT)
     app::send_element(ctx, ui::elements::div("view-container")
         .parent("app")
+        .numeric_id(CID_VIEW_CONTAINER)
         .style("padding: 20px; text-align: center;"));
     
     // Title
@@ -83,6 +93,7 @@ static void init_counter_view(app_context_t* ctx, default_state* s) {
     // Counter button with data-id for binary DATA_UPDATE
     app::send_element(ctx, ui::elements::button("counter-btn")
         .parent("view-container")
+        .numeric_id(CID_COUNTER_BTN)  // v1.5: Fast routing ID
         .text("Count: " + std::to_string(s->counter))
         .attr("data-id", "0")  // Binary data binding ID
         .style("padding: 12px 24px; font-size: 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; margin: 10px;")
@@ -91,18 +102,17 @@ static void init_counter_view(app_context_t* ctx, default_state* s) {
     // Switch to Echo button
     app::send_element(ctx, ui::elements::button("switch-to-echo-btn")
         .parent("view-container")
+        .numeric_id(CID_SWITCH_ECHO_BTN)  // v1.5: Fast routing ID
         .text("Switch to Echo")
         .style("padding: 12px 24px; font-size: 16px; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer; margin: 10px;")
         .on("click"));
-    
-    // std::cout << "[default_app] Counter view initialized" << std::endl;
 }
 
 static void handle_counter_action(app_context_t* ctx, default_state* s,
                                   uint32_t numeric_id, uint8_t action) {
     if (action != APP_ACTION_CLICK) return;
     
-    // Fast routing by numeric_id (v1.4)
+    // Fast routing by numeric_id (v1.5)
     switch (numeric_id) {
         case CID_COUNTER_BTN:
             s->counter++;
@@ -126,9 +136,10 @@ static void handle_counter_action(app_context_t* ctx, default_state* s,
 // =============================================================================
 
 static void init_echo_view(app_context_t* ctx, default_state* s) {
-    // Container
+    // Container (v1.5: numeric_id for REMOVE_COMPONENT)
     app::send_element(ctx, ui::elements::div("view-container")
         .parent("app")
+        .numeric_id(CID_VIEW_CONTAINER)
         .style("padding: 20px; text-align: center;"));
     
     // Title
@@ -145,12 +156,13 @@ static void init_echo_view(app_context_t* ctx, default_state* s) {
     // Input field
     app::send_element(ctx, ui::elements::input("echo-input")
         .parent("view-container")
+        .numeric_id(CID_ECHO_INPUT)  // v1.5: Fast routing ID
         .attr("type", "text")
         .attr("placeholder", "Type something...")
         .style("padding: 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 4px; width: 300px; margin: 10px;")
         .on("input"));
     
-    // Output div
+    // Output div (v1.5: numeric_id for update_text())
     std::string output_text = "You typed: ";
     if (s->last_input[0] != '\0') {
         output_text += s->last_input;
@@ -158,12 +170,14 @@ static void init_echo_view(app_context_t* ctx, default_state* s) {
     
     app::send_element(ctx, ui::elements::div("echo-output")
         .parent("view-container")
+        .numeric_id(CID_ECHO_OUTPUT)  // v1.5: for update_text()
         .style("margin-top: 20px; padding: 15px; background: #f5f5f5; border-radius: 4px; min-height: 24px;")
         .text(output_text));
     
     // Switch to Counter button
     app::send_element(ctx, ui::elements::button("switch-to-counter-btn")
         .parent("view-container")
+        .numeric_id(CID_SWITCH_COUNTER_BTN)  // v1.5: Fast routing ID
         .text("Switch to Counter")
         .style("padding: 12px 24px; font-size: 16px; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer; margin-top: 20px;")
         .on("click"));
@@ -174,7 +188,7 @@ static void init_echo_view(app_context_t* ctx, default_state* s) {
 static void handle_echo_action(app_context_t* ctx, default_state* s,
                                uint32_t numeric_id, uint8_t action,
                                const char* data) {
-    // Fast routing by numeric_id (v1.4)
+    // Fast routing by numeric_id (v1.5)
     if (numeric_id == CID_ECHO_INPUT && action == APP_ACTION_INPUT) {
         // Parse binary ValueMap and extract "value" as string (Binary First principle)
         std::string value = app::get_action_string(data, "value", "");
@@ -188,8 +202,8 @@ static void handle_echo_action(app_context_t* ctx, default_state* s,
         strncpy(s->last_input, value.c_str(), 255);
         s->last_input[255] = '\0';
         
-        // Update output
-        app::update_text(ctx, "echo-output", 
+        // Update output (v1.5: use numeric_id)
+        app::update_text(ctx, CID_ECHO_OUTPUT,
                         ("You typed: " + value).c_str());
     }
 }
@@ -199,9 +213,10 @@ static void handle_echo_action(app_context_t* ctx, default_state* s,
 // =============================================================================
 
 static void init_new_ui_view(app_context_t* ctx, default_state* s) {
-    // Container
+    // Container (v1.5: numeric_id for REMOVE_COMPONENT)
     app::send_element(ctx, ui::elements::div("view-container")
         .parent("app")
+        .numeric_id(CID_VIEW_CONTAINER)
         .style("padding: 20px; text-align: center;"));
     
     // Title
@@ -227,6 +242,7 @@ static void init_new_ui_view(app_context_t* ctx, default_state* s) {
     
     app::send_element(ctx, ui::element("agree-checkbox", "input")
         .parent("checkbox-row")
+        .numeric_id(CID_AGREE_CHECKBOX)  // v1.5: Fast routing ID
         .attr("type", "checkbox")
         .checked(s->checkbox_checked)
         .style("width: 18px; height: 18px; cursor: pointer;")
@@ -234,6 +250,7 @@ static void init_new_ui_view(app_context_t* ctx, default_state* s) {
     
     app::send_element(ctx, ui::element("checkbox-status", "span")
         .parent("checkbox-row")
+        .numeric_id(CID_CHECKBOX_STATUS)  // v1.5: for update_text()
         .text(s->checkbox_checked ? "✓ Agreed" : "✗ Not agreed")
         .style("font-size: 14px; color: #666;"));
     
@@ -249,6 +266,7 @@ static void init_new_ui_view(app_context_t* ctx, default_state* s) {
     
     app::send_element(ctx, ui::element("category-select", "select")
         .parent("select-row")
+        .numeric_id(CID_CATEGORY_SELECT)  // v1.5: Fast routing ID
         .options({
             {"news", "News", strcmp(s->selected_category, "news") == 0, false},
             {"sports", "Sports", strcmp(s->selected_category, "sports") == 0, false},
@@ -259,6 +277,7 @@ static void init_new_ui_view(app_context_t* ctx, default_state* s) {
     
     app::send_element(ctx, ui::element("select-status", "span")
         .parent("select-row")
+        .numeric_id(CID_SELECT_STATUS)  // v1.5: for update_text()
         .text(("Selected: " + std::string(s->selected_category)).c_str())
         .style("font-size: 14px; color: #666;"));
     
@@ -274,6 +293,7 @@ static void init_new_ui_view(app_context_t* ctx, default_state* s) {
     
     app::send_element(ctx, ui::element("volume-slider", "input")
         .parent("range-row")
+        .numeric_id(CID_VOLUME_SLIDER)  // v1.5: Fast routing ID
         .attr("type", "range")
         .min(0.0)
         .max(100.0)
@@ -284,6 +304,7 @@ static void init_new_ui_view(app_context_t* ctx, default_state* s) {
     
     app::send_element(ctx, ui::element("volume-value", "span")
         .parent("range-row")
+        .numeric_id(CID_VOLUME_VALUE)  // v1.5: for update_text()
         .text((std::to_string(s->volume_value) + "%").c_str())
         .style("font-size: 14px; color: #666; min-width: 50px;"));
     
@@ -299,37 +320,41 @@ static void init_new_ui_view(app_context_t* ctx, default_state* s) {
     
     app::send_element(ctx, ui::element("demo-progress", "progress")
         .parent("progress-row")
+        .numeric_id(CID_DEMO_PROGRESS)  // v1.5: for build_update_component_value_double()
         .attr("max", "100")
         .value(static_cast<double>(s->volume_value))
         .style("width: 200px; height: 20px;"));
     
     app::send_element(ctx, ui::element("progress-value", "span")
         .parent("progress-row")
+        .numeric_id(CID_PROGRESS_VALUE)  // v1.5: for update_text()
         .text((std::to_string(s->volume_value) + "%").c_str())
         .style("font-size: 14px; color: #666; min-width: 50px;"));
     
     // Navigation buttons
     app::send_element(ctx, ui::elements::button("switch-to-counter-from-new")
         .parent("view-container")
+        .numeric_id(CID_SWITCH_COUNTER_FROM_NEW)  // v1.5: Fast routing ID
         .text("Back to Counter")
         .style("padding: 12px 24px; font-size: 16px; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer; margin-top: 20px; margin-right: 10px;")
         .on("click"));
     
     std::cout << "[default_app] New UI Elements view initialized" << std::endl;
 }
+
 static void handle_new_ui_action(app_context_t* ctx, default_state* s,
                                 uint32_t numeric_id, uint8_t action,
                                 const char* data) {
     // Parse binary data map using helper function
     ValueMap data_map = parse_action_data_binary(data);
     
-    // Fast routing by numeric_id (v1.4)
+    // Fast routing by numeric_id (v1.5)
     switch (numeric_id) {
         case CID_AGREE_CHECKBOX:
             if (action == APP_ACTION_CHANGE) {
                 // Read "checked" as boolean from binary map
                 s->checkbox_checked = get_map_bool(data_map, "checked", !s->checkbox_checked);
-                app::update_text(ctx, "checkbox-status",
+                app::update_text(ctx, CID_CHECKBOX_STATUS,
                                 s->checkbox_checked ? "✓ Agreed" : "✗ Not agreed");
                 std::cout << "[default_app] Checkbox: " << (s->checkbox_checked ? "checked" : "unchecked") << std::endl;
             }
@@ -344,8 +369,8 @@ static void handle_new_ui_action(app_context_t* ctx, default_state* s,
                 strncpy(s->selected_category, value.c_str(), 63);
                 s->selected_category[63] = '\0';
                 
-                // Update status
-                app::update_text(ctx, "select-status",
+                // Update status (v1.5: use numeric_id)
+                app::update_text(ctx, CID_SELECT_STATUS,
                                 ("Selected: " + std::string(s->selected_category)).c_str());
                 std::cout << "[default_app] Select: " << s->selected_category << std::endl;
             }
@@ -362,14 +387,14 @@ static void handle_new_ui_action(app_context_t* ctx, default_state* s,
                 if (value > 100) value = 100;
                 s->volume_value = value;
                 
-                // Update displays
-                app::update_text(ctx, "volume-value",
+                // Update displays (v1.5: use numeric_id)
+                app::update_text(ctx, CID_VOLUME_VALUE,
                                 (std::to_string(value) + "%").c_str());
-                app::update_text(ctx, "progress-value",
+                app::update_text(ctx, CID_PROGRESS_VALUE,
                                 (std::to_string(value) + "%").c_str());
                 
-                // Update progress bar value
-                auto msg = binary::build_update_component_value_double("demo-progress", static_cast<double>(value));
+                // Update progress bar value (v1.5: use numeric_id)
+                auto msg = binary::build_update_component_value_double(CID_DEMO_PROGRESS, static_cast<double>(value));
                 app::send_binary(ctx, msg);
                 
                 std::cout << "[default_app] Volume: " << value << std::endl;
@@ -387,8 +412,8 @@ static void handle_new_ui_action(app_context_t* ctx, default_state* s,
 // =============================================================================
 
 static void switch_to_echo(app_context_t* ctx, default_state* s) {
-    // Clear current view
-    remove_component(ctx, "view-container");
+    // Clear current view (v1.5: use numeric_id)
+    remove_component(ctx, CID_VIEW_CONTAINER);
     
     // Update state
     s->current_view = 1;
@@ -400,8 +425,8 @@ static void switch_to_echo(app_context_t* ctx, default_state* s) {
 }
 
 static void switch_to_counter(app_context_t* ctx, default_state* s) {
-    // Clear current view
-    remove_component(ctx, "view-container");
+    // Clear current view (v1.5: use numeric_id)
+    remove_component(ctx, CID_VIEW_CONTAINER);
     
     // Update state
     s->current_view = 0;
@@ -413,8 +438,8 @@ static void switch_to_counter(app_context_t* ctx, default_state* s) {
 }
 
 static void switch_to_new_ui(app_context_t* ctx, default_state* s) {
-    // Clear current view
-    remove_component(ctx, "view-container");
+    // Clear current view (v1.5: use numeric_id)
+    remove_component(ctx, CID_VIEW_CONTAINER);
     
     // Update state
     s->current_view = 2;
@@ -468,18 +493,21 @@ void app_init_ui(app_context_t* ctx, app_state_t state) {
     
     app::send_element(ctx, ui::elements::button("nav-counter-btn")
         .parent("nav-container")
+        .numeric_id(CID_NAV_COUNTER_BTN)  // v1.5: Fast routing ID
         .text("Counter")
         .style("padding: 8px 16px; font-size: 14px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;")
         .on("click"));
     
     app::send_element(ctx, ui::elements::button("nav-echo-btn")
         .parent("nav-container")
+        .numeric_id(CID_NAV_ECHO_BTN)  // v1.5: Fast routing ID
         .text("Echo")
         .style("padding: 8px 16px; font-size: 14px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;")
         .on("click"));
     
     app::send_element(ctx, ui::elements::button("nav-new-ui-btn")
         .parent("nav-container")
+        .numeric_id(CID_NAV_NEW_UI_BTN)  // v1.5: Fast routing ID
         .text("New UI")
         .style("padding: 8px 16px; font-size: 14px; background: #ffc107; color: black; border: none; border-radius: 4px; cursor: pointer;")
         .on("click"));
@@ -499,11 +527,11 @@ void app_init_ui(app_context_t* ctx, app_state_t state) {
 }
 
 void app_handle_action(app_context_t* ctx, app_state_t state,
-                       const char* component_id, uint32_t numeric_id,
+                       uint32_t numeric_id,
                        uint8_t action, const char* data) {
     auto* s = static_cast<default_state*>(state);
     
-    // Fast routing by numeric_id (v1.4) - navigation buttons work from any view
+    // Fast routing by numeric_id (v1.5) - navigation buttons work from any view
     if (action == APP_ACTION_CLICK) {
         switch (numeric_id) {
             case CID_NAV_COUNTER_BTN:

@@ -11,10 +11,10 @@
 namespace streaming {
 
 // User action data parsed from binary USER_ACTION message
+// v1.5: Only numeric_id (no component_id string)
 struct UserAction {
-    std::string component_id;
-    uint32_t numeric_id;        // v1.4: numeric_id for fast routing (0 = not assigned)
-    ActionCode action;          // ActionCode jako uint8_t zamiast string
+    uint32_t numeric_id;        // v1.5: numeric_id for fast routing (required)
+    ActionCode action;          // ActionCode jako uint8_t
     std::string data_value;     // Extracted "value" from data map for input events
     ValueMap data_map;          // Full data map for advanced parsing (checked, selectedIndex, etc.)
     std::vector<uint8_t> data_binary;  // Serialized binary map for passing through C API
@@ -36,9 +36,10 @@ inline const char* action_code_to_string(ActionCode code) {
 }
 
 // Parse binary USER_ACTION message
+// v1.5 format: numeric_id (uint32) + action (uint8) + data (map)
 inline UserAction parse_binary_user_action(const uint8_t* data, size_t len) {
     UserAction result;
-    result.numeric_id = 0;  // Default: not assigned
+    result.numeric_id = 0;
     
     try {
         BinaryReader reader(data, len);
@@ -50,23 +51,30 @@ inline UserAction parse_binary_user_action(const uint8_t* data, size_t len) {
         reader.read_uint8();  // reserved
         reader.read_uint32(); // payload_len
         
-        // Read payload (v1.4 format)
-        result.component_id = reader.read_string();
-        result.numeric_id = reader.read_uint32();  // v1.4: numeric_id for fast routing
-        result.action = static_cast<ActionCode>(reader.read_uint8());  // ActionCode jako uint8
+        // v1.5: Read numeric_id (required) + action (required)
+        result.numeric_id = reader.read_uint32();
+        result.action = static_cast<ActionCode>(reader.read_uint8());
         
         // Read data map - store full map for advanced parsing
         result.data_map = reader.read_map();
         
         // Serialize map to binary for passing through C API
+        // Format: [uint16 total_size] [uint16 count] [pairs...]
+        // This allows parse_action_data_binary() to know the exact buffer size
         {
-            BinaryWriter writer(256);
-            writer.write_uint16(static_cast<uint16_t>(result.data_map.size()));
+            BinaryWriter map_writer(256);
+            map_writer.write_uint16(static_cast<uint16_t>(result.data_map.size()));
             for (const auto& [key, val] : result.data_map) {
-                writer.write_string(key);
-                writer.write_value(val);
+                map_writer.write_string(key);
+                map_writer.write_value(val);
             }
-            result.data_binary.assign(writer.data(), writer.data() + writer.size());
+            
+            // Wrap with total size prefix (uint16) for length-prefixed binary blob
+            BinaryWriter final_writer(map_writer.size() + 2);
+            final_writer.write_uint16(static_cast<uint16_t>(map_writer.size()));
+            final_writer.write_bytes(map_writer.data(), map_writer.size());
+            
+            result.data_binary.assign(final_writer.data(), final_writer.data() + final_writer.size());
         }
         
         // Extract "value" key if present (for backward compatibility)
@@ -135,14 +143,21 @@ inline std::string get_map_string(const ValueMap& map, const std::string& key, c
 }
 
 // Parse binary data from C API (const char* data) into ValueMap
-// max_size: maximum bytes to read (default 4096, increased from 1024 for larger payloads)
+// Format: [uint16 total_size] [uint16 count] [pairs...]
+// The total_size prefix allows us to know the exact buffer size
 inline ValueMap parse_action_data_binary(const char* data, size_t max_size = 4096) {
     ValueMap result;
-    if (!data || !*data) return result;
+    if (!data) return result;  // Only check for null pointer, not the first byte (could be 0x00 in Big Endian)
     
     try {
-        // The data is a binary-serialized map
-        BinaryReader reader(reinterpret_cast<const uint8_t*>(data), max_size);
+        // First, read the total_size prefix (uint16)
+        BinaryReader size_reader(reinterpret_cast<const uint8_t*>(data), 2);
+        uint16_t total_size = size_reader.read_uint16();
+        
+        // Now read the actual map data with the exact size
+        // Skip the 2-byte size prefix
+        const uint8_t* map_data = reinterpret_cast<const uint8_t*>(data) + 2;
+        BinaryReader reader(map_data, total_size);
         result = reader.read_map();
     } catch (...) {
         // Return empty map on error

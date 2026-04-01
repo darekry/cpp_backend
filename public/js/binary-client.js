@@ -471,12 +471,20 @@
         }
 
         updateComponent(reader, payloadLen) {
-            const id = reader.readString();
+            // v1.5: numeric_id instead of string id
+            const numericId = reader.readUint32();
             const updates = reader.readUpdateMap();
+
+            // Find element by numeric_id
+            const id = this.findElementByNumericId(numericId);
+            if (!id) {
+                console.warn(`[ComponentRenderer] Component not found for numeric_id: ${numericId}`);
+                return null;
+            }
 
             const element = document.getElementById(id);
             if (!element) {
-                console.warn(`[ComponentRenderer] Component not found: ${id}`);
+                console.warn(`[ComponentRenderer] Element not found: ${id}`);
                 return null;
             }
 
@@ -485,8 +493,8 @@
                 this.applyFieldUpdate(element, code, value);
             }
 
-            console.log(`[ComponentRenderer] Updated component: ${id}`, updates);
-            return { id, element };
+            console.log(`[ComponentRenderer] Updated component: ${id} (numeric_id=${numericId})`, updates);
+            return { id, element, numericId };
         }
 
         applyFieldUpdate(element, fieldCode, value) {
@@ -594,16 +602,36 @@
         }
 
         removeComponent(reader, payloadLen) {
-            const id = reader.readString();
+            // v1.5: numeric_id instead of string id
+            const numericId = reader.readUint32();
+            
+            // Find element by numeric_id
+            const id = this.findElementByNumericId(numericId);
+            if (!id) {
+                console.warn(`[ComponentRenderer] Component not found for removal, numeric_id: ${numericId}`);
+                return { id: null, numericId };
+            }
+            
             const element = document.getElementById(id);
             if (element) {
                 element.remove();
                 this.components.delete(id);
-                console.log(`[ComponentRenderer] Removed component: ${id}`);
+                this.numericIdMap.delete(id);
+                console.log(`[ComponentRenderer] Removed component: ${id} (numeric_id=${numericId})`);
             } else {
-                console.warn(`[ComponentRenderer] Component not found for removal: ${id}`);
+                console.warn(`[ComponentRenderer] Element not found for removal: ${id}`);
             }
-            return { id };
+            return { id, numericId };
+        }
+
+        // Find element ID by numeric_id (v1.5)
+        findElementByNumericId(numericId) {
+            for (const [id, numId] of this.numericIdMap.entries()) {
+                if (numId === numericId) {
+                    return id;
+                }
+            }
+            return null;
         }
 
         getElement(id) {
@@ -826,13 +854,23 @@
             
             const writer = new BinaryWriter(512);
             writer.startMessage(MsgType.USER_ACTION);
-            writer.writeString(componentId);
-            writer.writeUint32(numericId);  // v1.4: numeric_id for fast routing
+            
+            // v1.4 optimization: send only numeric_id if available
+            if (numericId > 0) {
+                // Fast path: only numeric_id, no string ID needed
+                writer.writeUint32(numericId);
+                console.log(`[BinaryProtocol] Sent USER_ACTION: numeric_id=${numericId} -> ${action} (0x${actionCode.toString(16)})`);
+            } else {
+                // Fallback: send string ID + numeric_id=0
+                writer.writeString(componentId);
+                writer.writeUint32(0);  // numeric_id = 0 means use string ID
+                console.log(`[BinaryProtocol] Sent USER_ACTION: ${componentId} -> ${action} (0x${actionCode.toString(16)})`);
+            }
+            
             writer.writeUint8(actionCode);  // ActionCode jako uint8 zamiast string
             writer.writeMap(data);
             writer.endMessage();
             this.ws.send(writer.getBuffer());
-            console.log(`[BinaryProtocol] Sent USER_ACTION: ${componentId} (numeric_id=${numericId}) -> ${action} (0x${actionCode.toString(16)})`);
         }
 
         sendError(code, message) {

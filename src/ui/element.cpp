@@ -91,6 +91,11 @@ element& element::value(double val) {
     return *this;
 }
 
+element& element::numeric_id(uint32_t id) {
+    comp_.numeric_id = id;
+    return *this;
+}
+
 // Helper method to build component with v1.2 attributes
 components::component element::build_send_component() const {
     components::component send_comp = comp_;

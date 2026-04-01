@@ -254,8 +254,7 @@ void setup_non_tls_server(std::shared_ptr<ws::server> ws_server_ptr) {
                     ? action.data_value.c_str()
                     : reinterpret_cast<const char*>(action.data_binary.data());
                 g_app->vtable.handle_action(&ctx, app_state,
-                                            action.component_id.c_str(),
-                                            action.numeric_id,  // v1.4: numeric_id for fast routing
+                                            action.numeric_id,  // v1.5: numeric_id (required)
                                             static_cast<uint8_t>(action.action),  // ActionCode jako uint8_t
                                             data_ptr);
             }
@@ -354,8 +353,7 @@ void setup_tls_server(std::shared_ptr<ws::ssl_server> ws_server_ptr) {
                     ? action.data_value.c_str()
                     : reinterpret_cast<const char*>(action.data_binary.data());
                 g_app->vtable.handle_action(&ctx, app_state,
-                                            action.component_id.c_str(),
-                                            action.numeric_id,  // v1.4: numeric_id for fast routing
+                                            action.numeric_id,  // v1.5: numeric_id (required)
                                             static_cast<uint8_t>(action.action),  // ActionCode jako uint8_t
                                             data_ptr);
             }

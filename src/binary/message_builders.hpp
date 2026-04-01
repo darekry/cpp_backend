@@ -87,11 +87,12 @@ inline std::vector<uint8_t> build_load_component(const components::component& co
 
 // Build binary UPDATE_COMPONENT message for text content update
 // Uses UpdateField::TEXT_CONTENT per binary-protocol.md section 5.4
-inline std::vector<uint8_t> build_update_component_text(const std::string& id, const std::string& text_content) {
+// v1.5: Uses numeric_id instead of string id
+inline std::vector<uint8_t> build_update_component_text(uint32_t numeric_id, const std::string& text_content) {
     BinaryWriter payload;
     
-    // Component ID
-    payload.write_string(id);
+    // Component numeric_id (v1.5)
+    payload.write_uint32(numeric_id);
     
     // Updates map (1 entry)
     payload.write_uint16(1);
@@ -104,9 +105,10 @@ inline std::vector<uint8_t> build_update_component_text(const std::string& id, c
 
 // Build binary REMOVE_COMPONENT message
 // Per binary-protocol.md section 5.5
-inline std::vector<uint8_t> build_remove_component(const std::string& id) {
+// v1.5: Uses numeric_id instead of string id
+inline std::vector<uint8_t> build_remove_component(uint32_t numeric_id) {
     BinaryWriter payload;
-    payload.write_string(id);
+    payload.write_uint32(numeric_id);
     return build_message(MsgType::REMOVE_COMPONENT, payload.get_buffer());
 }
 
@@ -168,16 +170,16 @@ inline std::vector<uint8_t> build_load_theme(
 }
 
 // ============================================================================
-// v1.2 Update Component Builders
+// v1.5 Update Component Builders (uses numeric_id)
 // ============================================================================
 
-// Build binary UPDATE_COMPONENT message for checked state (v1.2)
+// Build binary UPDATE_COMPONENT message for checked state (v1.5)
 // Uses UpdateField::CHECKED (0x08)
-inline std::vector<uint8_t> build_update_component_checked(const std::string& id, bool checked) {
+inline std::vector<uint8_t> build_update_component_checked(uint32_t numeric_id, bool checked) {
     BinaryWriter payload;
     
-    // Component ID
-    payload.write_string(id);
+    // Component numeric_id (v1.5)
+    payload.write_uint32(numeric_id);
     
     // Updates map (1 entry)
     payload.write_uint16(1);
@@ -188,13 +190,13 @@ inline std::vector<uint8_t> build_update_component_checked(const std::string& id
     return build_message(MsgType::UPDATE_COMPONENT, payload.get_buffer());
 }
 
-// Build binary UPDATE_COMPONENT message for min value (v1.2)
+// Build binary UPDATE_COMPONENT message for min value (v1.5)
 // Uses UpdateField::MIN (0x0D)
-inline std::vector<uint8_t> build_update_component_min(const std::string& id, double min) {
+inline std::vector<uint8_t> build_update_component_min(uint32_t numeric_id, double min) {
     BinaryWriter payload;
     
-    // Component ID
-    payload.write_string(id);
+    // Component numeric_id (v1.5)
+    payload.write_uint32(numeric_id);
     
     // Updates map (1 entry)
     payload.write_uint16(1);
@@ -205,13 +207,13 @@ inline std::vector<uint8_t> build_update_component_min(const std::string& id, do
     return build_message(MsgType::UPDATE_COMPONENT, payload.get_buffer());
 }
 
-// Build binary UPDATE_COMPONENT message for max value (v1.2)
+// Build binary UPDATE_COMPONENT message for max value (v1.5)
 // Uses UpdateField::MAX (0x0E)
-inline std::vector<uint8_t> build_update_component_max(const std::string& id, double max) {
+inline std::vector<uint8_t> build_update_component_max(uint32_t numeric_id, double max) {
     BinaryWriter payload;
     
-    // Component ID
-    payload.write_string(id);
+    // Component numeric_id (v1.5)
+    payload.write_uint32(numeric_id);
     
     // Updates map (1 entry)
     payload.write_uint16(1);
@@ -222,13 +224,13 @@ inline std::vector<uint8_t> build_update_component_max(const std::string& id, do
     return build_message(MsgType::UPDATE_COMPONENT, payload.get_buffer());
 }
 
-// Build binary UPDATE_COMPONENT message for value (double) (v1.2)
+// Build binary UPDATE_COMPONENT message for value (double) (v1.5)
 // Uses UpdateField::VALUE (0x07)
-inline std::vector<uint8_t> build_update_component_value_double(const std::string& id, double value) {
+inline std::vector<uint8_t> build_update_component_value_double(uint32_t numeric_id, double value) {
     BinaryWriter payload;
     
-    // Component ID
-    payload.write_string(id);
+    // Component numeric_id (v1.5)
+    payload.write_uint32(numeric_id);
     
     // Updates map (1 entry)
     payload.write_uint16(1);

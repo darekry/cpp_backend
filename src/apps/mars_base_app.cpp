@@ -71,6 +71,11 @@ enum EventType : uint8_t {
     EVENT_SUPPLY_DROP = 3
 };
 
+// Component IDs for fast routing (API v1.5)
+enum ComponentId : uint32_t {
+    CID_BUILD_BTN_BASE = 20  // Build buttons: 20 + structure_type (0-6) = 20-26
+};
+
 // =============================================================================
 // Data Structures
 // =============================================================================
@@ -575,6 +580,7 @@ static void init_build_panel(app_context_t* ctx) {
             .parent("build-panel")
             .text(text)
             .style(can_afford ? STYLE_BUILD_BTN : STYLE_BUILD_BTN_DISABLED)
+            .numeric_id(CID_BUILD_BTN_BASE + i)  // API v1.5: numeric_id = 20 + i
             .on("click"));
     }
 }
@@ -882,19 +888,18 @@ void app_init_ui(app_context_t* ctx, app_state_t state) {
 }
 
 void app_handle_action(app_context_t* ctx, app_state_t state,
-                       const char* component_id, uint8_t action,
+                       uint32_t numeric_id,
+                       uint8_t action,
                        const char* data) {
     auto* s = static_cast<mars_state*>(state);
     
-    if (!s || !component_id) return;
+    if (!s) return;
     
     // Handle click events
     if (action == APP_ACTION_CLICK) {
-        std::string cid = component_id;
-        
-        // Build button clicks
-        if (cid.substr(0, 10) == "build-btn-") {
-            int structure_type = std::stoi(cid.substr(10));
+        // Build button clicks: numeric_id = 20 + structure_type
+        if (numeric_id >= CID_BUILD_BTN_BASE && numeric_id < CID_BUILD_BTN_BASE + STRUCTURE_COUNT) {
+            int structure_type = numeric_id - CID_BUILD_BTN_BASE;
             try_build_structure(ctx, s, static_cast<StructureType>(structure_type));
         }
     }

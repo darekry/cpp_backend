@@ -5,11 +5,11 @@ namespace streaming {
 namespace ui {
 
 // ============================================================================
-// Update Implementation
+// Update Implementation (v1.5 - uses numeric_id)
 // ============================================================================
 
-update::update(const std::string& component_id)
-    : component_id_(component_id) {
+update::update(uint32_t numeric_id)
+    : numeric_id_(numeric_id) {
 }
 
 update& update::text(const std::string& content) {
@@ -38,7 +38,7 @@ void update::send(std::shared_ptr<ws::connection> conn) const {
     
     // Use the simple text update if only text is set
     if (has_text_ && !has_style_ && !has_html_) {
-        auto msg = binary::build_update_component_text(component_id_, text_content_);
+        auto msg = binary::build_update_component_text(numeric_id_, text_content_);
         conn->send_binary(msg);
         return;
     }
@@ -46,7 +46,7 @@ void update::send(std::shared_ptr<ws::connection> conn) const {
     // For multiple updates, we need to build a more complex message
     // For now, just support text updates as that's what demos need
     if (has_text_) {
-        auto msg = binary::build_update_component_text(component_id_, text_content_);
+        auto msg = binary::build_update_component_text(numeric_id_, text_content_);
         conn->send_binary(msg);
     }
     
