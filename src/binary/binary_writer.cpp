@@ -208,6 +208,14 @@ void BinaryWriter::write_value(const Value& value) {
                 write_map(std::get<std::map<std::string, Value>>(value.data));
             }
             break;
+            
+        // v1.2 types - serialized as strings for now
+        case ValueType::COLOR:
+        case ValueType::DIMENSION:
+            if (std::holds_alternative<std::string>(value.data)) {
+                write_string(std::get<std::string>(value.data));
+            }
+            break;
     }
 }
 

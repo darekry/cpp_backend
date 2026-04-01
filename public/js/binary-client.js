@@ -4,7 +4,7 @@
  * Ten moduł jest przesyłany przez LOAD_JS_MODULE po nawiązaniu połączenia WebSocket.
  * Zawiera implementację binarnego protokołu komunikacyjnego.
  * 
- * @version 1.1.0
+ * @version 1.2.0
  */
 
 (function(global) {
@@ -24,6 +24,7 @@
         USER_ACTION: 0x07,
         ERROR: 0x08,
         LOAD_JS_MODULE: 0x09,
+        LOAD_THEME: 0x0A,
         BINARY_MODE_READY: 0x10
     };
 
@@ -35,7 +36,9 @@
         BOOL: 0x04,
         ARRAY: 0x05,
         MAP: 0x06,
-        UINT32: 0x07
+        UINT32: 0x07,
+        COLOR: 0x08,
+        DIMENSION: 0x09
     };
 
     const UpdateField = {
@@ -46,7 +49,14 @@
         ATTRIBUTES: 0x05,
         DISABLED: 0x06,
         VALUE: 0x07,
-        CHECKED: 0x08
+        CHECKED: 0x08,
+        INDETERMINATE: 0x09,
+        OPTIONS: 0x0A,
+        SELECTED_INDEX: 0x0B,
+        SELECTED_VALUE: 0x0C,
+        MIN: 0x0D,
+        MAX: 0x0E,
+        STEP: 0x0F
     };
 
     // Action codes for USER_ACTION (zgodnie z binary-protocol.md)
@@ -386,10 +396,12 @@
             this.root = rootElement;
             this.components = new Map();
             this.dataBindings = [];  // Maps data_id (uint16) -> element_id
+            this.numericIdMap = new Map();  // Maps string_id -> numeric_id (uint32)
         }
 
         renderComponent(reader, payloadLen) {
             const id = reader.readString();
+            const numericId = reader.readUint32();  // v1.4: numeric_id for fast routing
             const tag = reader.readString();
             const parentId = reader.readString();
             const classes = reader.readStringArray();
@@ -428,7 +440,14 @@
             if (parent) {
                 parent.appendChild(element);
                 this.components.set(id, element);
-                console.log(`[ComponentRenderer] Loaded component: ${id} (${tag})`);
+                
+                // Register numeric_id mapping (v1.4)
+                if (numericId > 0) {
+                    this.numericIdMap.set(id, numericId);
+                    console.log(`[ComponentRenderer] Loaded component: ${id} (${tag}) numeric_id=${numericId}`);
+                } else {
+                    console.log(`[ComponentRenderer] Loaded component: ${id} (${tag})`);
+                }
                 
                 // Register data-id binding if present
                 if (attributes['data-id'] !== undefined) {
@@ -438,7 +457,7 @@
                 console.warn(`[ComponentRenderer] Parent not found: ${parentId} for component ${id}`);
             }
 
-            return { id, element, attributes };
+            return { id, element, attributes, numericId };
         }
 
         registerDataBinding(elementId, dataId) {
@@ -506,11 +525,72 @@
                     element.value = value || '';
                     break;
                 case UpdateField.CHECKED:
-                    element.checked = Boolean(value);
+                    if (element.type === 'checkbox' || element.type === 'radio') {
+                        element.checked = Boolean(value);
+                    }
+                    break;
+                case UpdateField.INDETERMINATE:
+                    if (element.type === 'checkbox') {
+                        element.indeterminate = Boolean(value);
+                    }
+                    break;
+                case UpdateField.OPTIONS:
+                    if (element.tagName === 'SELECT') {
+                        this.updateSelectOptions(element, value);
+                    }
+                    break;
+                case UpdateField.SELECTED_INDEX:
+                    if (element.tagName === 'SELECT') {
+                        element.selectedIndex = value;
+                    }
+                    break;
+                case UpdateField.SELECTED_VALUE:
+                    if (element.tagName === 'SELECT') {
+                        element.value = value;
+                    }
+                    break;
+                case UpdateField.MIN:
+                    if (element.type === 'range' || element.type === 'number') {
+                        element.min = String(value);
+                    }
+                    break;
+                case UpdateField.MAX:
+                    if (element.type === 'range' || element.type === 'number') {
+                        element.max = String(value);
+                    }
+                    break;
+                case UpdateField.STEP:
+                    if (element.type === 'range' || element.type === 'number') {
+                        element.step = String(value);
+                    }
                     break;
                 default:
                     console.warn(`[ComponentRenderer] Unknown field code: ${fieldCode}`);
             }
+        }
+
+        updateSelectOptions(selectElement, options) {
+            // Clear existing options
+            selectElement.innerHTML = '';
+
+            // Add new options
+            if (Array.isArray(options)) {
+                options.forEach(opt => {
+                    const option = document.createElement('option');
+                    // Handle both object and string options
+                    if (typeof opt === 'object') {
+                        option.value = opt.value || '';
+                        option.textContent = opt.text || '';
+                        option.selected = opt.selected || false;
+                        option.disabled = opt.disabled || false;
+                    } else {
+                        option.value = opt;
+                        option.textContent = opt;
+                    }
+                    selectElement.appendChild(option);
+                });
+            }
+            console.log(`[ComponentRenderer] Updated options for select: ${selectElement.id}`);
         }
 
         removeComponent(reader, payloadLen) {
@@ -590,12 +670,58 @@
                 case MsgType.EXECUTE_SCRIPT:
                     this.handleExecuteScript(reader);
                     break;
+                case MsgType.LOAD_THEME:
+                    this.handleLoadTheme(reader);
+                    break;
                 case MsgType.ERROR:
                     this.handleError(reader);
                     break;
                 default:
                     console.warn(`[BinaryProtocol] Unknown message type: 0x${header.msgType.toString(16)}`);
             }
+        }
+
+        handleLoadTheme(reader) {
+            const themeId = reader.readString();
+            const varsCount = reader.readUint16();
+
+            console.log(`[BinaryProtocol] Loading theme: ${themeId} with ${varsCount} variables`);
+
+            for (let i = 0; i < varsCount; i++) {
+                const name = reader.readString();
+                const valueType = reader.readUint8();
+                const value = this.readCSSValue(reader, valueType);
+                document.documentElement.style.setProperty(`--${name}`, value);
+            }
+
+            // Optional CSS rules
+            if (!reader.atEnd()) {
+                const rulesCount = reader.readUint16();
+                for (let i = 0; i < rulesCount; i++) {
+                    const selector = reader.readString();
+                    const declarations = reader.readString();
+                    this.injectStyleRule(selector, declarations);
+                }
+            }
+
+            console.log(`[BinaryProtocol] Theme ${themeId} applied`);
+            window.dispatchEvent(new CustomEvent('themechange', { detail: { themeId } }));
+        }
+
+        readCSSValue(reader, valueType) {
+            // COLOR (0x08) and DIMENSION (0x09) are serialized as strings
+            if (valueType === ValueType.COLOR || valueType === ValueType.DIMENSION) {
+                return reader.readString();
+            }
+            // Fallback to standard value types
+            return reader.readValue(valueType);
+        }
+
+        injectStyleRule(selector, declarations) {
+            const style = document.createElement('style');
+            style.textContent = `${selector} { ${declarations} }`;
+            document.head.appendChild(style);
+            console.log(`[BinaryProtocol] Injected style: ${selector}`);
         }
 
         handleDataUpdate(reader) {
@@ -610,12 +736,57 @@
             if (elementId) {
                 const element = document.getElementById(elementId);
                 if (element) {
-                    element.textContent = value;
-                    console.log(`[BinaryProtocol] Updated element "${elementId}" with value ${value}`);
+                    this.updateElementValue(element, value);
+                    console.log(`[BinaryProtocol] Updated element "${elementId}" with value`, value);
                 }
             }
             
             window.dispatchEvent(new CustomEvent('dataupdate', { detail: { dataId, value } }));
+        }
+        
+        // Aktualizuje element HTML na podstawie jego typu
+        updateElementValue(element, value) {
+            const tag = element.tagName;
+            const type = element.type;
+            
+            // Input elements
+            if (tag === 'INPUT') {
+                if (type === 'checkbox' || type === 'radio') {
+                    element.checked = Boolean(value);
+                } else if (type === 'range' || type === 'number') {
+                    element.value = value;
+                } else {
+                    element.value = value;
+                }
+            }
+            // Select
+            else if (tag === 'SELECT') {
+                if (typeof value === 'number') {
+                    element.selectedIndex = value;
+                } else {
+                    element.value = value;
+                }
+            }
+            // Progress bar
+            else if (tag === 'PROGRESS') {
+                element.value = value;
+            }
+            // Text elements (div, span, p, button, etc.)
+            else {
+                element.textContent = value;
+            }
+        }
+        
+        // Aktualizuje lokalny data binding przy zmianie usera
+        updateLocalDataBinding(element, value) {
+            const dataId = element.dataset?.id;
+            if (dataId !== undefined) {
+                const numericId = parseInt(dataId, 10);
+                if (!isNaN(numericId)) {
+                    this.data.set(numericId, value);
+                    console.log(`[BinaryProtocol] Local data binding updated: data_id=${numericId} =`, value);
+                }
+            }
         }
 
         handleExecuteScript(reader) {
@@ -650,14 +821,18 @@
                 return;
             }
             
+            // Get numeric_id from map (v1.4)
+            const numericId = this.renderer.numericIdMap.get(componentId) || 0;
+            
             const writer = new BinaryWriter(512);
             writer.startMessage(MsgType.USER_ACTION);
             writer.writeString(componentId);
+            writer.writeUint32(numericId);  // v1.4: numeric_id for fast routing
             writer.writeUint8(actionCode);  // ActionCode jako uint8 zamiast string
             writer.writeMap(data);
             writer.endMessage();
             this.ws.send(writer.getBuffer());
-            console.log(`[BinaryProtocol] Sent USER_ACTION: ${componentId} -> ${action} (0x${actionCode.toString(16)})`);
+            console.log(`[BinaryProtocol] Sent USER_ACTION: ${componentId} (numeric_id=${numericId}) -> ${action} (0x${actionCode.toString(16)})`);
         }
 
         sendError(code, message) {
@@ -678,15 +853,71 @@
                 },
                 {
                     type: 'input',
-                    getData: (e) => ({ value: e.target.value })
+                    getData: (e) => {
+                        const target = e.target;
+                        const data = {};
+                        
+                        // Range/number - wartość numeryczna jako FLOAT64
+                        if (target.type === 'range' || target.type === 'number') {
+                            const numValue = parseFloat(target.value);
+                            if (!isNaN(numValue)) {
+                                data.value = numValue;  // FLOAT64
+                            } else {
+                                data.value = target.value;  // Fallback string
+                            }
+                        } else {
+                            // Text input - string
+                            data.value = target.value;
+                        }
+                        
+                        // Aktualizuj lokalny data binding jeśli element ma data-id
+                        this.updateLocalDataBinding(target, data.value);
+                        
+                        return data;
+                    }
                 },
                 {
                     type: 'change',
                     getData: (e) => {
-                        const data = { value: e.target.value };
-                        if (e.target.type === 'checkbox') {
-                            data.checked = e.target.checked;
+                        const target = e.target;
+                        const data = {};
+                        
+                        // Checkbox - BOOL
+                        if (target.type === 'checkbox') {
+                            data.checked = target.checked;  // BOOL
+                            data.indeterminate = target.indeterminate;
+                            data.value = target.checked;  // BOOL dla value
                         }
+                        // Radio button - BOOL
+                        else if (target.type === 'radio') {
+                            data.checked = target.checked;
+                            data.value = target.value;  // String (value attr)
+                        }
+                        // Select - selectedIndex jako INT32, value jako string
+                        else if (target.tagName === 'SELECT') {
+                            data.selectedIndex = target.selectedIndex;  // INT32
+                            data.value = target.value;  // String (option value)
+                            if (target.selectedOptions.length > 0) {
+                                data.selectedText = target.selectedOptions[0].text;
+                            }
+                        }
+                        // Range/number - FLOAT64
+                        else if (target.type === 'range' || target.type === 'number') {
+                            const numValue = parseFloat(target.value);
+                            if (!isNaN(numValue)) {
+                                data.value = numValue;  // FLOAT64
+                            } else {
+                                data.value = target.value;  // Fallback string
+                            }
+                        }
+                        // Default - string
+                        else {
+                            data.value = target.value;
+                        }
+                        
+                        // Aktualizuj lokalny data binding jeśli element ma data-id
+                        this.updateLocalDataBinding(target, data.value);
+                        
                         return data;
                     }
                 },

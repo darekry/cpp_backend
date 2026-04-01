@@ -60,7 +60,7 @@ bool app_loader::load_symbols(loaded_app* app) {
     LOAD_SYMBOL(destroy_state, void (*)(app_state_t));
     LOAD_SYMBOL(init_ui, void (*)(app_context_t*, app_state_t));
     LOAD_SYMBOL(handle_action, void (*)(app_context_t*, app_state_t,
-                                         const char*, uint8_t, const char*));
+                                         const char*, uint32_t, uint8_t, const char*));
     
     #undef LOAD_SYMBOL
     return true;

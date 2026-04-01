@@ -7,6 +7,7 @@
 #include "../ui/element.hpp"
 #include "../ui/update.hpp"
 #include "../binary/message_builders.hpp"
+#include "../binary/user_action.hpp"
 #include <memory>
 
 namespace streaming {
@@ -75,6 +76,37 @@ inline void send_data_update_uint32(app_context_t* ctx, uint16_t data_id, uint32
 inline void send_data_update_float64(app_context_t* ctx, uint16_t data_id, double value) {
     auto msg = binary::build_data_update_float64(data_id, value);
     send_binary(ctx, msg);
+}
+
+// =============================================================================
+// USER_ACTION data parsing helpers - Binary First principle
+// =============================================================================
+
+// Convenience wrappers: parse binary ValueMap + extract value
+// These follow the "Binary First" principle - no JSON parsing!
+
+/// Extract bool value from binary action data (e.g., checkbox "checked")
+inline bool get_action_bool(const char* data, const char* key, bool default_val = false) {
+    ValueMap map = parse_action_data_binary(data);
+    return get_map_bool(map, key, default_val);
+}
+
+/// Extract int32 value from binary action data (e.g., select "selectedIndex")
+inline int32_t get_action_int32(const char* data, const char* key, int32_t default_val = 0) {
+    ValueMap map = parse_action_data_binary(data);
+    return get_map_int32(map, key, default_val);
+}
+
+/// Extract float64 value from binary action data (e.g., range "valueAsNumber")
+inline double get_action_float64(const char* data, const char* key, double default_val = 0.0) {
+    ValueMap map = parse_action_data_binary(data);
+    return get_map_float64(map, key, default_val);
+}
+
+/// Extract string value from binary action data (e.g., input "value")
+inline std::string get_action_string(const char* data, const char* key, const std::string& default_val = "") {
+    ValueMap map = parse_action_data_binary(data);
+    return get_map_string(map, key, default_val);
 }
 
 } // namespace app

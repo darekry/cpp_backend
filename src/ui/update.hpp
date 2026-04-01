@@ -4,8 +4,10 @@
 #include "../binary/message_builders.hpp"
 #include "../ws/connection.hpp"
 #include "../ws/ssl_connection.hpp"
+#include "element.hpp"  // for option_item
 #include <string>
 #include <memory>
+#include <vector>
 
 namespace streaming {
 namespace ui {
@@ -75,6 +77,98 @@ inline void update_text_ssl(std::shared_ptr<ws::ssl_connection> conn,
                             const std::string& text) {
     if (!conn) return;
     auto msg = binary::build_update_component_text(component_id, text);
+    conn->send_binary(msg);
+}
+
+// ============================================================================
+// v1.2 Helper Functions - New Update Functions
+// ============================================================================
+
+/**
+ * Update checked state of a checkbox (v1.2)
+ */
+inline void update_checked(std::shared_ptr<ws::connection> conn,
+                           const std::string& component_id,
+                           bool checked) {
+    if (!conn) return;
+    auto msg = binary::build_update_component_checked(component_id, checked);
+    conn->send_binary(msg);
+}
+
+/**
+ * Update checked state of a checkbox over SSL connection (v1.2)
+ */
+inline void update_checked_ssl(std::shared_ptr<ws::ssl_connection> conn,
+                               const std::string& component_id,
+                               bool checked) {
+    if (!conn) return;
+    auto msg = binary::build_update_component_checked(component_id, checked);
+    conn->send_binary(msg);
+}
+
+/**
+ * Update min value for input[type=range] (v1.2)
+ */
+inline void update_min(std::shared_ptr<ws::connection> conn,
+                       const std::string& component_id,
+                       double min) {
+    if (!conn) return;
+    auto msg = binary::build_update_component_min(component_id, min);
+    conn->send_binary(msg);
+}
+
+/**
+ * Update min value for input[type=range] over SSL connection (v1.2)
+ */
+inline void update_min_ssl(std::shared_ptr<ws::ssl_connection> conn,
+                           const std::string& component_id,
+                           double min) {
+    if (!conn) return;
+    auto msg = binary::build_update_component_min(component_id, min);
+    conn->send_binary(msg);
+}
+
+/**
+ * Update max value for input[type=range] (v1.2)
+ */
+inline void update_max(std::shared_ptr<ws::connection> conn,
+                       const std::string& component_id,
+                       double max) {
+    if (!conn) return;
+    auto msg = binary::build_update_component_max(component_id, max);
+    conn->send_binary(msg);
+}
+
+/**
+ * Update max value for input[type=range] over SSL connection (v1.2)
+ */
+inline void update_max_ssl(std::shared_ptr<ws::ssl_connection> conn,
+                           const std::string& component_id,
+                           double max) {
+    if (!conn) return;
+    auto msg = binary::build_update_component_max(component_id, max);
+    conn->send_binary(msg);
+}
+
+/**
+ * Update value (double) for input elements (v1.2)
+ */
+inline void update_value(std::shared_ptr<ws::connection> conn,
+                         const std::string& component_id,
+                         double value) {
+    if (!conn) return;
+    auto msg = binary::build_update_component_value_double(component_id, value);
+    conn->send_binary(msg);
+}
+
+/**
+ * Update value (double) for input elements over SSL connection (v1.2)
+ */
+inline void update_value_ssl(std::shared_ptr<ws::ssl_connection> conn,
+                             const std::string& component_id,
+                             double value) {
+    if (!conn) return;
+    auto msg = binary::build_update_component_value_double(component_id, value);
     conn->send_binary(msg);
 }
 

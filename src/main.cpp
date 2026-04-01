@@ -249,10 +249,15 @@ void setup_non_tls_server(std::shared_ptr<ws::server> ws_server_ptr) {
                 ctx.is_tls_connection = false;  // Non-TLS connection
                 
                 // Call app's handle_action() with ActionCode (uint8_t)
+                // Pass binary-serialized data map instead of just "value" string
+                const char* data_ptr = action.data_binary.empty()
+                    ? action.data_value.c_str()
+                    : reinterpret_cast<const char*>(action.data_binary.data());
                 g_app->vtable.handle_action(&ctx, app_state,
                                             action.component_id.c_str(),
+                                            action.numeric_id,  // v1.4: numeric_id for fast routing
                                             static_cast<uint8_t>(action.action),  // ActionCode jako uint8_t
-                                            action.data_value.c_str());
+                                            data_ptr);
             }
         });
         
@@ -344,10 +349,15 @@ void setup_tls_server(std::shared_ptr<ws::ssl_server> ws_server_ptr) {
                 ctx.is_tls_connection = true;  // TLS connection
                 
                 // Call app's handle_action() with ActionCode (uint8_t)
+                // Pass binary-serialized data map instead of just "value" string
+                const char* data_ptr = action.data_binary.empty()
+                    ? action.data_value.c_str()
+                    : reinterpret_cast<const char*>(action.data_binary.data());
                 g_app->vtable.handle_action(&ctx, app_state,
                                             action.component_id.c_str(),
+                                            action.numeric_id,  // v1.4: numeric_id for fast routing
                                             static_cast<uint8_t>(action.action),  // ActionCode jako uint8_t
-                                            action.data_value.c_str());
+                                            data_ptr);
             }
         });
         

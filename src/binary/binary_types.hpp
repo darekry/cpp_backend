@@ -25,7 +25,8 @@ enum class MsgType : uint8_t {
     USER_ACTION = 0x07,     // Binary
     ERROR = 0x08,           // Binary
     LOAD_JS_MODULE = 0x09,  // JSON mode
-    // 0x0A-0x0F Reserved
+    LOAD_THEME = 0x0A,      // Binary - theme/CSS variables (v1.2)
+    // 0x0B-0x0F Reserved
     BINARY_MODE_READY = 0x10  // Application type - client signals ready for binary
 };
 
@@ -47,7 +48,9 @@ enum class ValueType : uint8_t {
     BOOL = 0x04,
     ARRAY = 0x05,
     MAP = 0x06,
-    UINT32 = 0x07
+    UINT32 = 0x07,
+    COLOR = 0x08,      // CSS color value (v1.2)
+    DIMENSION = 0x09   // CSS dimension value (v1.2)
 };
 
 // Error codes
@@ -83,7 +86,14 @@ enum class UpdateField : uint8_t {
     ATTRIBUTES = 0x05,
     DISABLED = 0x06,
     VALUE = 0x07,
-    CHECKED = 0x08
+    CHECKED = 0x08,
+    INDETERMINATE = 0x09,    // For checkbox indeterminate state (v1.2)
+    OPTIONS = 0x0A,          // For select options (v1.2)
+    SELECTED_INDEX = 0x0B,   // For select selected index (v1.2)
+    SELECTED_VALUE = 0x0C,   // For select selected value (v1.2)
+    MIN = 0x0D,              // For input[type=range] min (v1.2)
+    MAX = 0x0E,              // For input[type=range] max (v1.2)
+    STEP = 0x0F              // For input[type=range] step (v1.2)
 };
 
 // Frame header structure (8 bytes)

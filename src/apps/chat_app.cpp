@@ -735,24 +735,11 @@ void app_handle_action(app_context_t* ctx, app_state_t state,
     if (!s || !component_id) return;
     
     std::string cid = component_id;
-    std::string data_str = data ? data : "";
     
     // Handle input events - store value in state
     if (action == APP_ACTION_INPUT) {
-        // Extract value from data (could be JSON or raw)
-        std::string value = data_str;
-        
-        // Try to extract from JSON if present
-        if (data_str.length() > 0 && data_str[0] == '{') {
-            size_t pos = data_str.find("\"value\"");
-            if (pos != std::string::npos) {
-                size_t start = data_str.find("\"", pos + 8) + 1;
-                size_t end = data_str.find("\"", start);
-                if (start != std::string::npos && end != std::string::npos) {
-                    value = data_str.substr(start, end - start);
-                }
-            }
-        }
+        // Extract value from binary data using helper function
+        std::string value = app::get_action_string(data, "value", "");
         
         // Store based on input ID
         if (cid == "nick-input") {
@@ -766,12 +753,9 @@ void app_handle_action(app_context_t* ctx, app_state_t state,
     
     // Handle keydown events
     if (action == APP_ACTION_KEYDOWN) {
-        // Check for Enter key
-        bool is_enter = false;
-        if (data_str.find("\"key\":\"Enter\"") != std::string::npos ||
-            data_str.find("\"key\": \"Enter\"") != std::string::npos) {
-            is_enter = true;
-        }
+        // Check for Enter key using helper function
+        std::string key = app::get_action_string(data, "key", "");
+        bool is_enter = (key == "Enter");
         
         if (is_enter) {
             if (s->current_view == View::LOGIN && cid == "nick-input") {

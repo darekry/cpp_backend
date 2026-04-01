@@ -30,11 +30,14 @@ inline std::vector<uint8_t> build_message(MsgType msg_type, const std::vector<ui
 
 // Build binary LOAD_COMPONENT message from component struct
 // Used by all demos to serialize components for binary protocol
+// v1.4: Supports numeric_id for fast action routing
+// v1.3: Supports numeric_attributes for native type transmission
 inline std::vector<uint8_t> build_load_component(const components::component& comp) {
     BinaryWriter payload;
     
     // Write component fields
     payload.write_string(comp.id);
+    payload.write_uint32(comp.numeric_id);  // v1.4: numeric_id for fast routing
     payload.write_string(comp.tag);
     payload.write_string(comp.parent_id);
     payload.write_string_array(comp.classes);
@@ -42,12 +45,38 @@ inline std::vector<uint8_t> build_load_component(const components::component& co
     payload.write_string(comp.inner_html);
     payload.write_string(comp.style);
     
-    // Write attributes as map
-    payload.write_uint16(static_cast<uint16_t>(comp.attributes.size()));
+    // Write attributes as map (string attributes + numeric attributes)
+    // Total count = string attributes + numeric attributes
+    uint16_t total_attrs = static_cast<uint16_t>(comp.attributes.size() + comp.numeric_attributes.size());
+    payload.write_uint16(total_attrs);
+    
+    // Write string attributes
     for (const auto& [key, value] : comp.attributes) {
         payload.write_string(key);
         payload.write_uint8(static_cast<uint8_t>(ValueType::STRING));  // STRING type
         payload.write_string(value);
+    }
+    
+    // Write numeric attributes (v1.3) - native types, no string conversion
+    for (const auto& [key, num_attr] : comp.numeric_attributes) {
+        payload.write_string(key);
+        payload.write_uint8(static_cast<uint8_t>(num_attr.value_type));
+        
+        // Write value based on type
+        switch (num_attr.value_type) {
+            case components::numeric_attr::type::INT32:
+                payload.write_int32(std::get<int32_t>(num_attr.value));
+                break;
+            case components::numeric_attr::type::FLOAT64:
+                payload.write_float64(std::get<double>(num_attr.value));
+                break;
+            case components::numeric_attr::type::BOOL:
+                payload.write_uint8(std::get<bool>(num_attr.value) ? 1 : 0);
+                break;
+            case components::numeric_attr::type::UINT32:
+                payload.write_uint32(std::get<uint32_t>(num_attr.value));
+                break;
+        }
     }
     
     // Write events
@@ -115,6 +144,99 @@ inline std::vector<uint8_t> build_data_update_float64(uint16_t data_id, double v
     payload.write_uint8(static_cast<uint8_t>(ValueType::FLOAT64));
     payload.write_float64(value);
     return build_message(MsgType::DATA_UPDATE, payload.get_buffer());
+}
+
+// Build binary LOAD_THEME message for CSS variables (v1.2)
+// Per spec: msg_type 0x0A, payload = theme_id (string) + css_vars (map)
+inline std::vector<uint8_t> build_load_theme(
+    const std::string& theme_id,
+    const std::vector<std::pair<std::string, std::string>>& css_vars) {
+    BinaryWriter payload;
+    
+    // Theme ID
+    payload.write_string(theme_id);
+    
+    // CSS variables as map
+    payload.write_uint16(static_cast<uint16_t>(css_vars.size()));
+    for (const auto& [key, value] : css_vars) {
+        payload.write_string(key);
+        payload.write_uint8(static_cast<uint8_t>(ValueType::STRING));
+        payload.write_string(value);
+    }
+    
+    return build_message(MsgType::LOAD_THEME, payload.get_buffer());
+}
+
+// ============================================================================
+// v1.2 Update Component Builders
+// ============================================================================
+
+// Build binary UPDATE_COMPONENT message for checked state (v1.2)
+// Uses UpdateField::CHECKED (0x08)
+inline std::vector<uint8_t> build_update_component_checked(const std::string& id, bool checked) {
+    BinaryWriter payload;
+    
+    // Component ID
+    payload.write_string(id);
+    
+    // Updates map (1 entry)
+    payload.write_uint16(1);
+    payload.write_uint8(static_cast<uint8_t>(UpdateField::CHECKED));  // CHECKED field code
+    payload.write_uint8(static_cast<uint8_t>(ValueType::BOOL));       // BOOL type
+    payload.write_uint8(checked ? 1 : 0);
+    
+    return build_message(MsgType::UPDATE_COMPONENT, payload.get_buffer());
+}
+
+// Build binary UPDATE_COMPONENT message for min value (v1.2)
+// Uses UpdateField::MIN (0x0D)
+inline std::vector<uint8_t> build_update_component_min(const std::string& id, double min) {
+    BinaryWriter payload;
+    
+    // Component ID
+    payload.write_string(id);
+    
+    // Updates map (1 entry)
+    payload.write_uint16(1);
+    payload.write_uint8(static_cast<uint8_t>(UpdateField::MIN));       // MIN field code
+    payload.write_uint8(static_cast<uint8_t>(ValueType::FLOAT64));     // FLOAT64 type
+    payload.write_float64(min);
+    
+    return build_message(MsgType::UPDATE_COMPONENT, payload.get_buffer());
+}
+
+// Build binary UPDATE_COMPONENT message for max value (v1.2)
+// Uses UpdateField::MAX (0x0E)
+inline std::vector<uint8_t> build_update_component_max(const std::string& id, double max) {
+    BinaryWriter payload;
+    
+    // Component ID
+    payload.write_string(id);
+    
+    // Updates map (1 entry)
+    payload.write_uint16(1);
+    payload.write_uint8(static_cast<uint8_t>(UpdateField::MAX));       // MAX field code
+    payload.write_uint8(static_cast<uint8_t>(ValueType::FLOAT64));     // FLOAT64 type
+    payload.write_float64(max);
+    
+    return build_message(MsgType::UPDATE_COMPONENT, payload.get_buffer());
+}
+
+// Build binary UPDATE_COMPONENT message for value (double) (v1.2)
+// Uses UpdateField::VALUE (0x07)
+inline std::vector<uint8_t> build_update_component_value_double(const std::string& id, double value) {
+    BinaryWriter payload;
+    
+    // Component ID
+    payload.write_string(id);
+    
+    // Updates map (1 entry)
+    payload.write_uint16(1);
+    payload.write_uint8(static_cast<uint8_t>(UpdateField::VALUE));     // VALUE field code
+    payload.write_uint8(static_cast<uint8_t>(ValueType::FLOAT64));     // FLOAT64 type
+    payload.write_float64(value);
+    
+    return build_message(MsgType::UPDATE_COMPONENT, payload.get_buffer());
 }
 
 } // namespace binary

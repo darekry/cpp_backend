@@ -14,6 +14,20 @@ namespace streaming {
 namespace ui {
 
 /**
+ * option_item - Structure for select element options (v1.2)
+ */
+struct option_item {
+    std::string value;
+    std::string text;
+    bool selected = false;
+    bool disabled = false;
+    
+    option_item() = default;
+    option_item(std::string v, std::string t, bool sel = false, bool dis = false)
+        : value(std::move(v)), text(std::move(t)), selected(sel), disabled(dis) {}
+};
+
+/**
  * Element - Fluent API for building UI components
  * 
  * This class provides a declarative, chainable interface for creating
@@ -57,6 +71,25 @@ public:
     // Register event listener (click, input, change, etc.)
     element& on(std::string_view event_type);
     
+    // Set options for select element (v1.2)
+    element& options(std::vector<option_item> opts);
+    
+    // Set min value for input[type=range] (v1.2)
+    element& min(double value);
+    
+    // Set max value for input[type=range] (v1.2)
+    element& max(double value);
+    
+    // Set step value for input[type=range] (v1.2)
+    element& step(double value);
+    
+    // Set checked state for checkbox (v1.2)
+    element& checked(bool value);
+    
+    // Set value for input/progress elements (v1.2)
+    // Sends as FLOAT64 in binary protocol - no string conversion
+    element& value(double val);
+    
     // Build and send LOAD_COMPONENT message through connection
     void send(std::shared_ptr<ws::connection> conn) const;
     
@@ -65,9 +98,25 @@ public:
     
     // Get underlying component (for advanced use)
     const components::component& get_component() const noexcept { return comp_; }
-    
+
 private:
     components::component comp_;
+    std::vector<option_item> options_;
+    double min_value_ = 0.0;
+    double max_value_ = 0.0;
+    double step_value_ = 0.0;
+    double value_ = 0.0;
+    bool has_options_ = false;
+    bool has_min_ = false;
+    bool has_max_ = false;
+    bool has_step_ = false;
+    bool has_value_ = false;
+    bool checked_value_ = false;
+    bool has_checked_ = false;
+    
+    // Helper method to build component with v1.2 attributes (min/max/step/checked)
+    // Used by both send() and send_ssl() to avoid code duplication
+    components::component build_send_component() const;
 };
 
 // ============================================================================

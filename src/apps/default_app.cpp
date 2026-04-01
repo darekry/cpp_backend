@@ -5,6 +5,7 @@
 #include "../app/app_api.h"
 #include "../app/app_helpers.hpp"
 #include "../binary/message_builders.hpp"
+#include "../binary/user_action.hpp"
 #include <iostream>
 #include <cstring>
 #include <string>
@@ -12,17 +13,41 @@
 using namespace streaming;
 
 // =============================================================================
+// Component numeric IDs for fast routing (v1.4)
+// =============================================================================
+
+enum ComponentId : uint32_t {
+    CID_NONE = 0,              // 0 = not assigned
+    CID_COUNTER_BTN = 1,
+    CID_SWITCH_ECHO_BTN = 2,
+    CID_SWITCH_COUNTER_BTN = 3,
+    CID_ECHO_INPUT = 4,
+    CID_AGREE_CHECKBOX = 5,
+    CID_CATEGORY_SELECT = 6,
+    CID_VOLUME_SLIDER = 7,
+    CID_NAV_COUNTER_BTN = 8,
+    CID_NAV_ECHO_BTN = 9,
+    CID_NAV_NEW_UI_BTN = 10,
+    CID_SWITCH_COUNTER_FROM_NEW = 11
+};
+
+// =============================================================================
 // Application State
 // =============================================================================
 
 struct default_state {
-    int current_view = 0;  // 0 = counter, 1 = echo
+    int current_view = 0;  // 0 = counter, 1 = echo, 2 = new UI elements
     
     // Counter view state
     int counter = 0;
     
     // Echo view state
     char last_input[256] = "";
+    
+    // New UI elements state
+    bool checkbox_checked = false;
+    char selected_category[64] = "sports";
+    int volume_value = 50;
 };
 
 // =============================================================================
@@ -74,20 +99,25 @@ static void init_counter_view(app_context_t* ctx, default_state* s) {
 }
 
 static void handle_counter_action(app_context_t* ctx, default_state* s,
-                                  const char* component_id, uint8_t action) {
+                                  uint32_t numeric_id, uint8_t action) {
     if (action != APP_ACTION_CLICK) return;
     
-    if (strcmp(component_id, "counter-btn") == 0) {
-        s->counter++;
-        // Send binary DATA_UPDATE with counter value (data_id = 0)
-        app::send_data_update_int32(ctx, 0, s->counter);
-        
-        // Execute script when counter reaches 10
-        if (s->counter == 10) {
-            auto msg = binary::build_execute_script("alert('10!')");
-            app::send_binary(ctx, msg);  // Transparent TLS/non-TLS
-            // std::cout << "[default_app] Sent EXECUTE_SCRIPT: alert('10!')" << std::endl;
-        }
+    // Fast routing by numeric_id (v1.4)
+    switch (numeric_id) {
+        case CID_COUNTER_BTN:
+            s->counter++;
+            // Send binary DATA_UPDATE with counter value (data_id = 0)
+            app::send_data_update_int32(ctx, 0, s->counter);
+            
+            // Execute script when counter reaches 10
+            if (s->counter == 10) {
+                auto msg = binary::build_execute_script("alert('10!')");
+                app::send_binary(ctx, msg);  // Transparent TLS/non-TLS
+            }
+            break;
+        default:
+            // Unknown component - ignore
+            break;
     }
 }
 
@@ -142,23 +172,12 @@ static void init_echo_view(app_context_t* ctx, default_state* s) {
 }
 
 static void handle_echo_action(app_context_t* ctx, default_state* s,
-                               const char* component_id, uint8_t action,
+                               uint32_t numeric_id, uint8_t action,
                                const char* data) {
-    if (strcmp(component_id, "echo-input") == 0 && action == APP_ACTION_INPUT) {
-        // Extract value from data (binary protocol sends raw value)
-        std::string value = data ? data : "";
-        
-        // Try to extract from JSON if present
-        if (data && data[0] == '{') {
-            size_t pos = std::string(data).find("\"value\"");
-            if (pos != std::string::npos) {
-                size_t start = std::string(data).find("\"", pos + 8) + 1;
-                size_t end = std::string(data).find("\"", start);
-                if (start != std::string::npos && end != std::string::npos) {
-                    value = std::string(data).substr(start, end - start);
-                }
-            }
-        }
+    // Fast routing by numeric_id (v1.4)
+    if (numeric_id == CID_ECHO_INPUT && action == APP_ACTION_INPUT) {
+        // Parse binary ValueMap and extract "value" as string (Binary First principle)
+        std::string value = app::get_action_string(data, "value", "");
         
         // Truncate if too long
         if (value.length() >= 255) {
@@ -172,8 +191,194 @@ static void handle_echo_action(app_context_t* ctx, default_state* s,
         // Update output
         app::update_text(ctx, "echo-output", 
                         ("You typed: " + value).c_str());
-        
-        // std::cout << "[default_app] Echo: " << value << std::endl;
+    }
+}
+
+// =============================================================================
+// View: New UI Elements Demo
+// =============================================================================
+
+static void init_new_ui_view(app_context_t* ctx, default_state* s) {
+    // Container
+    app::send_element(ctx, ui::elements::div("view-container")
+        .parent("app")
+        .style("padding: 20px; text-align: center;"));
+    
+    // Title
+    app::send_element(ctx, ui::elements::h2("view-title")
+        .parent("view-container")
+        .text("New UI Elements Demo"));
+    
+    // Description
+    app::send_element(ctx, ui::elements::p("view-desc")
+        .parent("view-container")
+        .text("Demonstrating checkbox, select, range slider, and progress bar.")
+        .style("margin: 10px 0; color: #666;"));
+    
+    // === Checkbox Demo ===
+    app::send_element(ctx, ui::element("checkbox-row", "div")
+        .parent("view-container")
+        .style("margin: 15px 0; display: flex; justify-content: center; align-items: center; gap: 10px;"));
+    
+    app::send_element(ctx, ui::element("checkbox-label", "label")
+        .parent("checkbox-row")
+        .text("Agree to terms: ")
+        .style("font-size: 14px;"));
+    
+    app::send_element(ctx, ui::element("agree-checkbox", "input")
+        .parent("checkbox-row")
+        .attr("type", "checkbox")
+        .checked(s->checkbox_checked)
+        .style("width: 18px; height: 18px; cursor: pointer;")
+        .on("change"));
+    
+    app::send_element(ctx, ui::element("checkbox-status", "span")
+        .parent("checkbox-row")
+        .text(s->checkbox_checked ? "✓ Agreed" : "✗ Not agreed")
+        .style("font-size: 14px; color: #666;"));
+    
+    // === Select Demo ===
+    app::send_element(ctx, ui::element("select-row", "div")
+        .parent("view-container")
+        .style("margin: 15px 0; display: flex; justify-content: center; align-items: center; gap: 10px;"));
+    
+    app::send_element(ctx, ui::element("select-label", "label")
+        .parent("select-row")
+        .text("Category: ")
+        .style("font-size: 14px;"));
+    
+    app::send_element(ctx, ui::element("category-select", "select")
+        .parent("select-row")
+        .options({
+            {"news", "News", strcmp(s->selected_category, "news") == 0, false},
+            {"sports", "Sports", strcmp(s->selected_category, "sports") == 0, false},
+            {"tech", "Tech", strcmp(s->selected_category, "tech") == 0, false}
+        })
+        .style("padding: 8px 12px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; cursor: pointer;")
+        .on("change"));
+    
+    app::send_element(ctx, ui::element("select-status", "span")
+        .parent("select-row")
+        .text(("Selected: " + std::string(s->selected_category)).c_str())
+        .style("font-size: 14px; color: #666;"));
+    
+    // === Range Slider Demo ===
+    app::send_element(ctx, ui::element("range-row", "div")
+        .parent("view-container")
+        .style("margin: 15px 0; display: flex; justify-content: center; align-items: center; gap: 10px;"));
+    
+    app::send_element(ctx, ui::element("range-label", "label")
+        .parent("range-row")
+        .text("Volume: ")
+        .style("font-size: 14px;"));
+    
+    app::send_element(ctx, ui::element("volume-slider", "input")
+        .parent("range-row")
+        .attr("type", "range")
+        .min(0.0)
+        .max(100.0)
+        .step(1.0)
+        .value(static_cast<double>(s->volume_value))
+        .style("width: 200px; cursor: pointer;")
+        .on("input"));
+    
+    app::send_element(ctx, ui::element("volume-value", "span")
+        .parent("range-row")
+        .text((std::to_string(s->volume_value) + "%").c_str())
+        .style("font-size: 14px; color: #666; min-width: 50px;"));
+    
+    // === Progress Bar Demo ===
+    app::send_element(ctx, ui::element("progress-row", "div")
+        .parent("view-container")
+        .style("margin: 15px 0; display: flex; justify-content: center; align-items: center; gap: 10px;"));
+    
+    app::send_element(ctx, ui::element("progress-label", "label")
+        .parent("progress-row")
+        .text("Progress: ")
+        .style("font-size: 14px;"));
+    
+    app::send_element(ctx, ui::element("demo-progress", "progress")
+        .parent("progress-row")
+        .attr("max", "100")
+        .value(static_cast<double>(s->volume_value))
+        .style("width: 200px; height: 20px;"));
+    
+    app::send_element(ctx, ui::element("progress-value", "span")
+        .parent("progress-row")
+        .text((std::to_string(s->volume_value) + "%").c_str())
+        .style("font-size: 14px; color: #666; min-width: 50px;"));
+    
+    // Navigation buttons
+    app::send_element(ctx, ui::elements::button("switch-to-counter-from-new")
+        .parent("view-container")
+        .text("Back to Counter")
+        .style("padding: 12px 24px; font-size: 16px; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer; margin-top: 20px; margin-right: 10px;")
+        .on("click"));
+    
+    std::cout << "[default_app] New UI Elements view initialized" << std::endl;
+}
+static void handle_new_ui_action(app_context_t* ctx, default_state* s,
+                                uint32_t numeric_id, uint8_t action,
+                                const char* data) {
+    // Parse binary data map using helper function
+    ValueMap data_map = parse_action_data_binary(data);
+    
+    // Fast routing by numeric_id (v1.4)
+    switch (numeric_id) {
+        case CID_AGREE_CHECKBOX:
+            if (action == APP_ACTION_CHANGE) {
+                // Read "checked" as boolean from binary map
+                s->checkbox_checked = get_map_bool(data_map, "checked", !s->checkbox_checked);
+                app::update_text(ctx, "checkbox-status",
+                                s->checkbox_checked ? "✓ Agreed" : "✗ Not agreed");
+                std::cout << "[default_app] Checkbox: " << (s->checkbox_checked ? "checked" : "unchecked") << std::endl;
+            }
+            break;
+            
+        case CID_CATEGORY_SELECT:
+            if (action == APP_ACTION_CHANGE) {
+                // Read "value" as string from binary map
+                std::string value = get_map_string(data_map, "value", "sports");
+                
+                // Store in state
+                strncpy(s->selected_category, value.c_str(), 63);
+                s->selected_category[63] = '\0';
+                
+                // Update status
+                app::update_text(ctx, "select-status",
+                                ("Selected: " + std::string(s->selected_category)).c_str());
+                std::cout << "[default_app] Select: " << s->selected_category << std::endl;
+            }
+            break;
+            
+        case CID_VOLUME_SLIDER:
+            if (action == APP_ACTION_INPUT) {
+                // Read "valueAsNumber" as double from binary map (frontend sends float64)
+                double value_double = get_map_float64(data_map, "valueAsNumber", 50.0);
+                
+                // Clamp value
+                int value = static_cast<int>(value_double);
+                if (value < 0) value = 0;
+                if (value > 100) value = 100;
+                s->volume_value = value;
+                
+                // Update displays
+                app::update_text(ctx, "volume-value",
+                                (std::to_string(value) + "%").c_str());
+                app::update_text(ctx, "progress-value",
+                                (std::to_string(value) + "%").c_str());
+                
+                // Update progress bar value
+                auto msg = binary::build_update_component_value_double("demo-progress", static_cast<double>(value));
+                app::send_binary(ctx, msg);
+                
+                std::cout << "[default_app] Volume: " << value << std::endl;
+            }
+            break;
+            
+        default:
+            // Unknown component - ignore
+            break;
     }
 }
 
@@ -205,6 +410,19 @@ static void switch_to_counter(app_context_t* ctx, default_state* s) {
     init_counter_view(ctx, s);
     
     std::cout << "[default_app] Switched to Counter view" << std::endl;
+}
+
+static void switch_to_new_ui(app_context_t* ctx, default_state* s) {
+    // Clear current view
+    remove_component(ctx, "view-container");
+    
+    // Update state
+    s->current_view = 2;
+    
+    // Init new view
+    init_new_ui_view(ctx, s);
+    
+    std::cout << "[default_app] Switched to New UI Elements view" << std::endl;
 }
 
 // =============================================================================
@@ -260,45 +478,86 @@ void app_init_ui(app_context_t* ctx, app_state_t state) {
         .style("padding: 8px 16px; font-size: 14px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;")
         .on("click"));
     
+    app::send_element(ctx, ui::elements::button("nav-new-ui-btn")
+        .parent("nav-container")
+        .text("New UI")
+        .style("padding: 8px 16px; font-size: 14px; background: #ffc107; color: black; border: none; border-radius: 4px; cursor: pointer;")
+        .on("click"));
+    
     // Initialize current view
     if (s->current_view == 0) {
         init_counter_view(ctx, s);
-    } else {
+    } else if (s->current_view == 1) {
         init_echo_view(ctx, s);
+    } else {
+        init_new_ui_view(ctx, s);
     }
     
     std::cout << "[default_app] UI initialized, view: " 
-              << (s->current_view == 0 ? "counter" : "echo") << std::endl;
+              << (s->current_view == 0 ? "counter" : (s->current_view == 1 ? "echo" : "new-ui")) 
+              << std::endl;
 }
 
 void app_handle_action(app_context_t* ctx, app_state_t state,
-                       const char* component_id, uint8_t action,
-                       const char* data) {
+                       const char* component_id, uint32_t numeric_id,
+                       uint8_t action, const char* data) {
     auto* s = static_cast<default_state*>(state);
     
-    // Navigation buttons (work from any view)
+    // Fast routing by numeric_id (v1.4) - navigation buttons work from any view
     if (action == APP_ACTION_CLICK) {
-        if (strcmp(component_id, "nav-counter-btn") == 0) {
-            if (s->current_view != 0) {
+        switch (numeric_id) {
+            case CID_NAV_COUNTER_BTN:
+                if (s->current_view != 0) {
+                    switch_to_counter(ctx, s);
+                }
+                return;
+                
+            case CID_NAV_ECHO_BTN:
+                if (s->current_view != 1) {
+                    switch_to_echo(ctx, s);
+                }
+                return;
+                
+            case CID_NAV_NEW_UI_BTN:
+                if (s->current_view != 2) {
+                    switch_to_new_ui(ctx, s);
+                }
+                return;
+                
+            case CID_SWITCH_COUNTER_FROM_NEW:
                 switch_to_counter(ctx, s);
-            }
-            return;
-        }
-        if (strcmp(component_id, "nav-echo-btn") == 0) {
-            if (s->current_view != 1) {
-                switch_to_echo(ctx, s);
-            }
-            return;
+                return;
+                
+            case CID_SWITCH_ECHO_BTN:
+                // From counter view
+                if (s->current_view == 0) {
+                    switch_to_echo(ctx, s);
+                }
+                return;
+                
+            case CID_SWITCH_COUNTER_BTN:
+                // From echo view
+                if (s->current_view == 1) {
+                    switch_to_counter(ctx, s);
+                }
+                return;
+                
+            default:
+                // Not a navigation button - continue to view-specific handling
+                break;
         }
     }
     
-    // View-specific actions
+    // View-specific actions (fast routing by numeric_id)
     if (s->current_view == 0) {
         // Counter view
-        handle_counter_action(ctx, s, component_id, action);
-    } else {
+        handle_counter_action(ctx, s, numeric_id, action);
+    } else if (s->current_view == 1) {
         // Echo view
-        handle_echo_action(ctx, s, component_id, action, data);
+        handle_echo_action(ctx, s, numeric_id, action, data);
+    } else {
+        // New UI Elements view
+        handle_new_ui_action(ctx, s, numeric_id, action, data);
     }
 }
 

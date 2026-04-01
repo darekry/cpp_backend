@@ -1,5 +1,6 @@
 #include "element.hpp"
 #include <iostream>
+#include <sstream>
 
 namespace streaming {
 namespace ui {
@@ -54,13 +55,83 @@ element& element::on(std::string_view event_type) {
     return *this;
 }
 
+element& element::options(std::vector<option_item> opts) {
+    options_ = std::move(opts);
+    has_options_ = true;
+    return *this;
+}
+
+element& element::min(double value) {
+    min_value_ = value;
+    has_min_ = true;
+    return *this;
+}
+
+element& element::max(double value) {
+    max_value_ = value;
+    has_max_ = true;
+    return *this;
+}
+
+element& element::step(double value) {
+    step_value_ = value;
+    has_step_ = true;
+    return *this;
+}
+
+element& element::checked(bool value) {
+    checked_value_ = value;
+    has_checked_ = true;
+    return *this;
+}
+
+element& element::value(double val) {
+    value_ = val;
+    has_value_ = true;
+    return *this;
+}
+
+// Helper method to build component with v1.2 attributes
+components::component element::build_send_component() const {
+    components::component send_comp = comp_;
+    
+    if (has_min_) {
+        std::ostringstream oss;
+        oss << min_value_;
+        send_comp.attributes["min"] = oss.str();
+    }
+    if (has_max_) {
+        std::ostringstream oss;
+        oss << max_value_;
+        send_comp.attributes["max"] = oss.str();
+    }
+    if (has_step_) {
+        std::ostringstream oss;
+        oss << step_value_;
+        send_comp.attributes["step"] = oss.str();
+    }
+    if (has_checked_) {
+        send_comp.attributes["checked"] = checked_value_ ? "true" : "false";
+    }
+    
+    // v1.3: Native numeric value - no string conversion
+    // Sends as FLOAT64 in binary protocol
+    if (has_value_) {
+        send_comp.numeric_attributes["value"] = 
+            components::numeric_attr::from_float64(value_);
+    }
+    
+    return send_comp;
+}
+
 void element::send(std::shared_ptr<ws::connection> conn) const {
     if (!conn) {
         std::cerr << "[UI] Error: null connection in element::send()" << std::endl;
         return;
     }
     
-    auto msg = binary::build_load_component(comp_);
+    components::component send_comp = build_send_component();
+    auto msg = binary::build_load_component(send_comp);
     conn->send_binary(msg);
 }
 
@@ -70,7 +141,8 @@ void element::send_ssl(std::shared_ptr<ws::ssl_connection> conn) const {
         return;
     }
     
-    auto msg = binary::build_load_component(comp_);
+    components::component send_comp = build_send_component();
+    auto msg = binary::build_load_component(send_comp);
     conn->send_binary(msg);
 }
 

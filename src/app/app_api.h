@@ -44,7 +44,7 @@ struct app_context {
 
 // Version info for ABI compatibility
 #define APP_API_VERSION_MAJOR 1
-#define APP_API_VERSION_MINOR 2  // Zmieniono z 1.1 na 1.2 (thread-safety helpers)
+#define APP_API_VERSION_MINOR 4  // Zmieniono z 1.2 na 1.4 (numeric_id in handle_action)
 
 // Function table (vtable) - loaded via dlsym
 typedef struct {
@@ -55,7 +55,8 @@ typedef struct {
     void (*init_ui)(app_context_t* ctx, app_state_t state);
     void (*handle_action)(app_context_t* ctx, app_state_t state,
                           const char* component_id,
-                          uint8_t action,           // ActionCode jako uint8_t
+                          uint32_t numeric_id,       // v1.4: numeric_id for fast routing (0 = not assigned)
+                          uint8_t action,            // ActionCode jako uint8_t
                           const char* data);
 } app_vtable_t;
 
@@ -80,10 +81,13 @@ extern void app_destroy_state(app_state_t state);
 extern void app_init_ui(app_context_t* ctx, app_state_t state);
 
 // Handle user action - process click, input, etc.
+// numeric_id: v1.4 - numeric component ID for fast routing (0 = not assigned)
 // action: app_action_t enum value (uint8_t)
-// data: JSON string with action-specific data (e.g., {"value": "text"} for input)
+// data: Binary-serialized ValueMap (use parse_action_data_binary() to parse)
+//       Contains action-specific data (e.g., {"value": "text"} for input)
 extern void app_handle_action(app_context_t* ctx, app_state_t state,
                               const char* component_id,
+                              uint32_t numeric_id,
                               uint8_t action,
                               const char* data);
 
