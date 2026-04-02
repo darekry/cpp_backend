@@ -1,10 +1,10 @@
-// src/apps/chat_app.cpp
+// src/apps/chat/chat_app.cpp
 // Chat application with multiple rooms
 // Built into apps/chat.so
 
-#include "../app/app_api.h"
-#include "../app/app_helpers.hpp"
-#include "../binary/message_builders.hpp"
+#include "../../app/app_api.h"
+#include "../../app/app_helpers.hpp"
+#include "../../binary/message_builders.hpp"
 #include <iostream>
 #include <cstring>
 #include <string>
@@ -32,6 +32,7 @@ enum ComponentId : uint32_t {
     CID_MESSAGE_INPUT = 4,   // Chat view - message input
     CID_SEND_BTN = 5,        // Chat view - send button
     CID_LEAVE_BTN = 6,       // Chat view - leave button
+    CID_MAIN_CONTAINER = 7,  // Main container (for REMOVE_COMPONENT)
     // Room join buttons use base + room index (100-199)
     CID_ROOM_JOIN_BASE = 100
 };
@@ -167,10 +168,10 @@ static void initialize_rooms() {
     std::cout << "[chat_app] Initialized " << g_rooms.size() << " rooms" << std::endl;
 }
 
-static void remove_component(app_context_t* ctx, const char* id) {
-    auto conn = app::get_connection(ctx);
-    auto msg = binary::build_remove_component(id);
-    conn->send_binary(msg);
+// Remove component by numeric_id (v1.5)
+static void remove_component(app_context_t* ctx, uint32_t numeric_id) {
+    auto msg = binary::build_remove_component(numeric_id);
+    app::send_binary(ctx, msg);  // Transparent TLS/non-TLS
 }
 
 static std::string format_time(uint64_t timestamp) {
@@ -377,7 +378,7 @@ static void handle_set_nick(app_context_t* ctx, chat_state* s, const std::string
     }
     
     // Switch to rooms view
-    remove_component(ctx, "main-container");
+    remove_component(ctx, CID_MAIN_CONTAINER);
     init_rooms_view(ctx, s);
     
     std::cout << "[chat_app] User set nick: " << trimmed << std::endl;
@@ -507,7 +508,7 @@ static void handle_join_room(app_context_t* ctx, chat_state* s, const std::strin
     add_user_to_room(room_id, s->nick, s->session_id, ctx);
     
     // Switch to chat view
-    remove_component(ctx, "main-container");
+    remove_component(ctx, CID_MAIN_CONTAINER);
     init_chat_view(ctx, s);
     
     std::cout << "[chat_app] User joined room: " << room_id << std::endl;
@@ -520,7 +521,7 @@ static void handle_logout(app_context_t* ctx, chat_state* s) {
     s->current_view = View::LOGIN;
     
     // Switch to login view
-    remove_component(ctx, "main-container");
+    remove_component(ctx, CID_MAIN_CONTAINER);
     init_login_view(ctx, s);
     
     std::cout << "[chat_app] User logged out" << std::endl;
@@ -663,7 +664,7 @@ static void handle_send_message(app_context_t* ctx, chat_state* s, const std::st
     s->pending_input = "";
     
     // Clear input field via update
-    app::update_text(ctx, "message-input", "");
+    app::update_text(ctx, CID_MESSAGE_INPUT, "");
     
     std::cout << "[chat_app] Message sent in room " << s->current_room << ": " << content << std::endl;
 }
@@ -679,7 +680,7 @@ static void handle_leave_room(app_context_t* ctx, chat_state* s) {
     s->current_view = View::ROOMS;
     
     // Switch to rooms view
-    remove_component(ctx, "main-container");
+    remove_component(ctx, CID_MAIN_CONTAINER);
     init_rooms_view(ctx, s);
     
     std::cout << "[chat_app] User left room: " << old_room << std::endl;

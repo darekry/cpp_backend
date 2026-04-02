@@ -45,7 +45,7 @@ LIB_SOURCES = $(filter-out $(SRC_DIR)/main.cpp,$(SOURCES))
 LIB_OBJECTS = $(LIB_SOURCES:$(SRC_DIR)/%.cpp=$(BUILD_DIR)/%.o)
 
 # Default target - build everything
-all: generate $(BUILD_DIR) $(BIN_NAME) $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR)/default.so
+all: generate $(BUILD_DIR) $(BIN_NAME) $(LIB_DIR)/$(LIB_NAME) apps
 
 # Minify JS using Bun (run manually or as part of generate)
 minify: $(JS_MINIFIED)
@@ -106,20 +106,19 @@ $(LIB_DIR)/$(LIB_NAME): $(BUILD_DIR) $(LIB_DIR) $(LIB_OBJECTS)
 	$(CXX) -shared -o $@ $(LIB_OBJECTS) $(LDFLAGS)
 	@echo "Build complete: $@"
 
-# Build default app .so (PIC, no LTO)
-$(APPS_DIR)/default.so: $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR) src/apps/default_app.cpp
-	$(CXX) -shared $(CXXFLAGS_SHARED) -o $@ src/apps/default_app.cpp -L./$(LIB_DIR) -lstreaming -Wl,-rpath,'$$ORIGIN/../lib'
-	@echo "Build complete: $@"
+# Build all apps (delegate to src/apps/Makefile)
+apps: $(LIB_DIR)/$(LIB_NAME)
+	$(MAKE) -C $(SRC_DIR)/apps all
 
-# Build chat app .so (PIC, no LTO)
-$(APPS_DIR)/chat.so: $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR) src/apps/chat_app.cpp
-	$(CXX) -shared $(CXXFLAGS_SHARED) -o $@ src/apps/chat_app.cpp -L./$(LIB_DIR) -lstreaming -Wl,-rpath,'$$ORIGIN/../lib'
-	@echo "Build complete: $@"
+# Build individual app
+$(APPS_DIR)/default.so: $(LIB_DIR)/$(LIB_NAME)
+	$(MAKE) -C $(SRC_DIR)/apps/default all
 
-# Build mars_base app .so (PIC, no LTO)
-$(APPS_DIR)/mars_base.so: $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR) src/apps/mars_base_app.cpp
-	$(CXX) -shared $(CXXFLAGS_SHARED) -o $@ src/apps/mars_base_app.cpp -L./$(LIB_DIR) -lstreaming -Wl,-rpath,'$$ORIGIN/../lib'
-	@echo "Build complete: $@"
+$(APPS_DIR)/chat.so: $(LIB_DIR)/$(LIB_NAME)
+	$(MAKE) -C $(SRC_DIR)/apps/chat all
+
+$(APPS_DIR)/mars_base.so: $(LIB_DIR)/$(LIB_NAME)
+	$(MAKE) -C $(SRC_DIR)/apps/mars_base all
 
 # Compile main.o (for executable - no PIC, with LTO)
 $(BUILD_DIR)/main.o: $(SRC_DIR)/main.cpp $(JS_HEADER)
@@ -149,11 +148,12 @@ $(BUILD_DIR)/components/%.o: $(SRC_DIR)/components/%.cpp
 
 # Clean - removes all generated and build files
 clean:
-	rm -rf $(BUILD_DIR) $(BIN_NAME) $(JS_MINIFIED) $(JS_HEADER) $(LIB_DIR) $(APPS_DIR)/*.so
-	@echo "Cleaned: $(BUILD_DIR) $(BIN_NAME) $(JS_MINIFIED) $(JS_HEADER) $(LIB_DIR) $(APPS_DIR)/*.so"
+	rm -rf $(BUILD_DIR) $(BIN_NAME) $(JS_MINIFIED) $(JS_HEADER) $(LIB_DIR)
+	$(MAKE) -C $(SRC_DIR)/apps clean
+	@echo "Cleaned: $(BUILD_DIR) $(BIN_NAME) $(JS_MINIFIED) $(JS_HEADER) $(LIB_DIR) apps/*.so"
 
 # Run with default app
-run: $(BIN_NAME) $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR)/default.so
+run: $(BIN_NAME) $(LIB_DIR)/$(LIB_NAME) apps
 	./$(BIN_NAME) --app ./$(APPS_DIR)/default.so
 
 # Debug build
@@ -213,7 +213,7 @@ certs:
 	@echo "Certificates are automatically trusted by your system!"
 
 # Run with TLS enabled
-run-tls: $(BIN_NAME) $(LIB_DIR)/$(LIB_NAME) $(APPS_DIR)/default.so certs
+run-tls: $(BIN_NAME) $(LIB_DIR)/$(LIB_NAME) apps certs
 	./$(BIN_NAME) --tls --cert ./certs/server.crt --key ./certs/server.key
 
-.PHONY: all generate minify clean run debug asan tsan msan ubsan install-deps install-deps-fedora certs run-tls
+.PHONY: all generate minify clean run debug asan tsan msan ubsan install-deps install-deps-fedora certs run-tls apps

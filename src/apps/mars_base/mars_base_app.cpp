@@ -1,10 +1,10 @@
-// src/apps/mars_base_app.cpp
+// src/apps/mars_base/mars_base_app.cpp
 // Mars Base Simulator - Idle game with MMO elements
 // Built into apps/mars_base.so
 
-#include "../app/app_api.h"
-#include "../app/app_helpers.hpp"
-#include "../binary/message_builders.hpp"
+#include "../../app/app_api.h"
+#include "../../app/app_helpers.hpp"
+#include "../../binary/message_builders.hpp"
 #include <iostream>
 #include <cstring>
 #include <string>
@@ -276,12 +276,6 @@ static std::string format_number(double value) {
     } else {
         return std::to_string(static_cast<int>(value));
     }
-}
-
-static void remove_component(app_context_t* ctx, const char* id) {
-    auto conn = app::get_connection(ctx);
-    auto msg = binary::build_remove_component(id);
-    conn->send_binary(msg);
 }
 
 // =============================================================================
@@ -740,9 +734,15 @@ static void broadcast_structure_built(StructureType type, uint32_t grid_x, uint3
         auto msg = binary::build_data_update_float64(7, g_base.resources.minerals);
         info.connection->send_binary(msg);
         
-        // Update grid cell
+        // Update grid cell - send LOAD_COMPONENT with updated text
         std::string cell_id = "cell-" + std::to_string(grid_y) + "-" + std::to_string(grid_x);
-        ui::update_text(info.connection, cell_id.c_str(), STRUCTURE_ICONS[type]);
+        std::string bg_color = "#0f3460";  // Built structure color
+        ui::elements::div(cell_id)
+            .parent("base-grid")
+            .text(STRUCTURE_ICONS[type])
+            .style("width: 40px; height: 40px; background: " + bg_color + 
+                   "; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 18px;")
+            .send(info.connection);
         
         // Add event log entry
         std::string message = player_nick + " built " + STRUCTURE_NAMES[type];

@@ -1,11 +1,11 @@
-// src/apps/default_app.cpp
+// src/apps/default/default_app.cpp
 // Default application with Counter + Echo view switching
 // Built into apps/default.so
 
-#include "../app/app_api.h"
-#include "../app/app_helpers.hpp"
-#include "../binary/message_builders.hpp"
-#include "../binary/user_action.hpp"
+#include "../../app/app_api.h"
+#include "../../app/app_helpers.hpp"
+#include "../../binary/message_builders.hpp"
+#include "../../binary/user_action.hpp"
 #include <iostream>
 #include <cstring>
 #include <string>
