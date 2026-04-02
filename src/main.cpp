@@ -67,7 +67,7 @@ void set_binary_ready(const std::string& session_id, bool ready) {
 }
 
 void erase_binary_ready(const std::string& session_id) {
-    // No-op - session_data is erased together with erase_session_state
+    (void)session_id;  // Unused parameter - session_data is erased together with erase_session_state
 }
 
 // Combined operation - get both state and binary_ready in ONE lock
@@ -187,11 +187,19 @@ const std::string& get_load_js_module_message() {
     return g_cached_js_module;
 }
 
-// ==================== Non-TLS Server Setup ====================
+// ==================== Unified Server Setup (Template) ====================
 
-void setup_non_tls_server(std::shared_ptr<ws::server> ws_server_ptr) {
+// Template function to setup WebSocket handlers for both TLS and non-TLS servers
+// Eliminates ~95 lines of code duplication between TLS and non-TLS paths
+template<typename ConnectionType>
+void setup_server_handlers(std::shared_ptr<typename std::conditional<
+    std::is_same_v<ConnectionType, ws::connection>,
+    ws::server,
+    ws::ssl_server
+>::type> ws_server_ptr, bool is_tls_connection) {
+    
     // Set WebSocket handlers - lambdas capture session state for per-connection isolation
-    ws_server_ptr->set_connect_handler([](std::shared_ptr<ws::connection> conn) {
+    ws_server_ptr->set_connect_handler([is_tls_connection](std::shared_ptr<ConnectionType> conn) {
         // Generate session ID - unique per connection for state isolation
         auto session_id = generate_session_id();
         
@@ -201,7 +209,7 @@ void setup_non_tls_server(std::shared_ptr<ws::server> ws_server_ptr) {
         set_binary_ready(session_id, false);  // Client not ready for binary yet
         
         // Set binary handler for this connection - ALL messages after handshake are binary
-        conn->set_binary_handler([conn, session_id](std::shared_ptr<ws::connection>, const std::vector<uint8_t>& data) {
+        conn->set_binary_handler([conn, session_id, is_tls_connection](std::shared_ptr<ConnectionType>, const std::vector<uint8_t>& data) {
             // OPTIMIZATION: Get both state and binary_ready in ONE lock
             auto [app_state, binary_ready] = get_session_data(session_id);
             if (!app_state) {
@@ -223,9 +231,9 @@ void setup_non_tls_server(std::shared_ptr<ws::server> ws_server_ptr) {
                 
                 // Build context for app
                 app_context_t ctx;
-                ctx.connection = static_cast<void*>(const_cast<std::shared_ptr<ws::connection>*>(&conn));
+                ctx.connection = static_cast<void*>(const_cast<std::shared_ptr<ConnectionType>*>(&conn));
                 ctx.session_id = session_id.c_str();
-                ctx.is_tls_connection = false;  // Non-TLS connection
+                ctx.is_tls_connection = is_tls_connection;
                 
                 // Call app's init_ui()
                 g_app->vtable.init_ui(&ctx, app_state);
@@ -244,9 +252,9 @@ void setup_non_tls_server(std::shared_ptr<ws::server> ws_server_ptr) {
                 
                 // Build context for app
                 app_context_t ctx;
-                ctx.connection = static_cast<void*>(const_cast<std::shared_ptr<ws::connection>*>(&conn));
+                ctx.connection = static_cast<void*>(const_cast<std::shared_ptr<ConnectionType>*>(&conn));
                 ctx.session_id = session_id.c_str();
-                ctx.is_tls_connection = false;  // Non-TLS connection
+                ctx.is_tls_connection = is_tls_connection;
                 
                 // Call app's handle_action() with ActionCode (uint8_t)
                 // Pass binary-serialized data map instead of just "value" string
@@ -261,7 +269,7 @@ void setup_non_tls_server(std::shared_ptr<ws::server> ws_server_ptr) {
         });
         
         // Set close handler to clean up session state and prevent memory leaks
-        conn->set_close_handler([session_id](std::shared_ptr<ws::connection>) {
+        conn->set_close_handler([session_id](std::shared_ptr<ConnectionType>) {
             auto app_state = get_session_state(session_id);
             if (app_state) {
                 // Destroy app state via app's destroy_state()
@@ -286,103 +294,13 @@ void setup_non_tls_server(std::shared_ptr<ws::server> ws_server_ptr) {
     });
 }
 
-// ==================== TLS Server Setup ====================
+// Convenience wrappers for backward compatibility
+void setup_non_tls_server(std::shared_ptr<ws::server> ws_server_ptr) {
+    setup_server_handlers<ws::connection>(ws_server_ptr, false);
+}
 
 void setup_tls_server(std::shared_ptr<ws::ssl_server> ws_server_ptr) {
-    // Set WebSocket handlers for SSL connections
-    ws_server_ptr->set_connect_handler([](std::shared_ptr<ws::ssl_connection> conn) {
-        // Generate session ID - unique per connection for state isolation
-        auto session_id = generate_session_id();
-        
-        // Create app state via app's create_state()
-        app_state_t app_state = g_app->vtable.create_state();
-        set_session_state(session_id, app_state);
-        set_binary_ready(session_id, false);  // Client not ready for binary yet
-        
-        // Set binary handler for this connection - ALL messages after handshake are binary
-        conn->set_binary_handler([conn, session_id](std::shared_ptr<ws::ssl_connection>, const std::vector<uint8_t>& data) {
-            // OPTIMIZATION: Get both state and binary_ready in ONE lock
-            auto [app_state, binary_ready] = get_session_data(session_id);
-            if (!app_state) {
-                std::cerr << "Session not found: " << session_id << std::endl;
-                return;
-            }
-            
-            // Parse binary message
-            if (data.size() < 8) {
-                std::cerr << "Binary message too short" << std::endl;
-                return;
-            }
-            
-            uint8_t msg_type = data[1];  // Second byte is message type
-            // Handle BINARY_MODE_READY - client signals it's ready for binary messages
-            if (msg_type == static_cast<uint8_t>(MsgType::BINARY_MODE_READY)) {
-                // Mark session as ready
-                set_binary_ready(session_id, true);
-                
-                // Build context for app
-                app_context_t ctx;
-                ctx.connection = static_cast<void*>(const_cast<std::shared_ptr<ws::ssl_connection>*>(&conn));
-                ctx.session_id = session_id.c_str();
-                ctx.is_tls_connection = true;  // TLS connection
-                
-                // Call app's init_ui()
-                g_app->vtable.init_ui(&ctx, app_state);
-                return;
-            }
-            
-            // Check if session is in binary mode (already have this from get_session_data)
-            if (!binary_ready) {
-                std::cerr << "Session " << session_id << " not ready for binary messages" << std::endl;
-                return;
-            }
-            
-            // Handle USER_ACTION
-            if (msg_type == static_cast<uint8_t>(MsgType::USER_ACTION)) {
-                auto action = parse_binary_user_action(data.data(), data.size());
-                
-                // Build context for app
-                app_context_t ctx;
-                ctx.connection = static_cast<void*>(const_cast<std::shared_ptr<ws::ssl_connection>*>(&conn));
-                ctx.session_id = session_id.c_str();
-                ctx.is_tls_connection = true;  // TLS connection
-                
-                // Call app's handle_action() with ActionCode (uint8_t)
-                // Pass binary-serialized data map instead of just "value" string
-                const char* data_ptr = action.data_binary.empty()
-                    ? action.data_value.c_str()
-                    : reinterpret_cast<const char*>(action.data_binary.data());
-                g_app->vtable.handle_action(&ctx, app_state,
-                                            action.numeric_id,  // v1.5: numeric_id (required)
-                                            static_cast<uint8_t>(action.action),  // ActionCode jako uint8_t
-                                            data_ptr);
-            }
-        });
-        
-        // Set close handler to clean up session state and prevent memory leaks
-        conn->set_close_handler([session_id](std::shared_ptr<ws::ssl_connection>) {
-            auto app_state = get_session_state(session_id);
-            if (app_state) {
-                // Destroy app state via app's destroy_state()
-                g_app->vtable.destroy_state(app_state);
-                erase_session_state(session_id);
-            }
-            erase_binary_ready(session_id);
-        });
-        
-        // Send HELLO with supportsBinary flag (JSON mode - initial handshake only)
-        conn->send(build_hello_message(session_id));
-        
-        // Send LOAD_JS_MODULE with binary client code (JSON mode - initial handshake only)
-        // Uses cached message - built once, reused for all connections
-        conn->send(get_load_js_module_message());
-        
-        // DO NOT initialize app yet - wait for BINARY_MODE_READY from client
-        // The client will send BINARY_MODE_READY after:
-        // 1. eval(LOAD_JS_MODULE.code)
-        // 2. ws.binaryType = 'arraybuffer'
-        // Then server can send binary LOAD_COMPONENT messages
-    });
+    setup_server_handlers<ws::ssl_connection>(ws_server_ptr, true);
 }
 
 int main(int argc, char* argv[]) {

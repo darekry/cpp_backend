@@ -1,7 +1,7 @@
 # Binary First: Zasady Komunikacji
 
-## Wersja: 1.0
-## Data: 2026-03-31
+## Wersja: 1.1 (API v1.5 - numeric_id)
+## Data: 2026-04-02
 
 ---
 
@@ -15,11 +15,11 @@ JSON jest używany **tylko** dla komunikatów bootstrap (HELLO, LOAD_JS_MODULE),
 
 ## USER_ACTION Data Format
 
-### Sygnatura C API
+### Sygnatura C API (v1.5)
 
 ```cpp
 void app_handle_action(app_context_t* ctx, app_state_t state,
-                       const char* component_id, 
+                       uint32_t numeric_id,      // API v1.5: numeric_id zamiast component_id
                        uint8_t action,           // ActionCode (0x01-0x08)
                        const char* data);        // Binary-serialized ValueMap
 ```
@@ -45,16 +45,23 @@ Używaj [`parse_action_data_binary()`](src/binary/user_action.hpp:135):
 #include "../binary/user_action.hpp"
 
 void app_handle_action(app_context_t* ctx, app_state_t state,
-                       const char* component_id, uint8_t action,
+                       uint32_t numeric_id, uint8_t action,
                        const char* data) {
+    // Szybki routing przez switch
+    switch (numeric_id) {
+        case 1: handle_button_click(ctx, data); break;
+        case 2: handle_input_change(ctx, data); break;
+        // ...
+    }
+}
+
+void handle_input_change(app_context_t* ctx, const char* data) {
     // Parsuj binarną mapę
     ValueMap data_map = parse_action_data_binary(data);
     
     // Pobierz wartości z odpowiednimi typami
-    bool checked = get_map_bool(data_map, "checked", false);
-    int32_t index = get_map_int32(data_map, "selectedIndex", 0);
-    double value = get_map_float64(data_map, "valueAsNumber", 0.0);
     std::string text = get_map_string(data_map, "value", "");
+    double number = get_map_float64(data_map, "valueAsNumber", 0.0);
 }
 ```
 

@@ -296,6 +296,8 @@ static void add_user_to_room(const std::string& room_id, const std::string& nick
 // =============================================================================
 
 static void init_login_view(app_context_t* ctx, chat_state* s) {
+    (void)s;  // Unused in login view
+    
     // Container
     app::send_element(ctx, ui::elements::div("main-container")
         .parent("app")

@@ -1,7 +1,7 @@
 # App Architecture: Single .so Loading
 
-## Wersja: 1.2 (Skondensowana)
-## Data: 2026-03-10
+## Wersja: 1.3 (API v1.5 - numeric_id)
+## Data: 2026-04-02
 
 ---
 
@@ -64,12 +64,14 @@ Architektura pozwala na:
 ```cpp
 extern "C" {
     const char* app_get_name(void);
-    uint32_t app_get_api_version(void);
+    uint32_t app_get_api_version(void);  // Returns 0x0105 for v1.5
     app_state_t app_create_state(void);
     void app_destroy_state(app_state_t state);
     void app_init_ui(app_context_t* ctx, app_state_t state);
+    
+    // API v1.5: numeric_id (uint32_t) zamiast component_id (string)
     void app_handle_action(app_context_t* ctx, app_state_t state,
-                          const char* component_id, uint8_t action, const char* data);
+                          uint32_t numeric_id, uint8_t action, const char* data);
 }
 ```
 
@@ -80,6 +82,28 @@ extern "C" {
 | `app_state_t` | Opaque pointer - stan aplikacji (własność aplikacji) |
 | `app_context_t` | Kontekst przekazywany do funkcji (connection, session_id) |
 | `app_vtable_t` | Tabela wskaźników do funkcji (ładowana przez dlsym) |
+
+### numeric_id w ui::element
+
+Komponenty interaktywne muszą mieć przypisany `numeric_id` przez metodę `.numeric_id()`:
+
+```cpp
+// Przykład: Button z numeric_id = 1
+app::send_element(ctx, ui::elements::button("btn")
+    .numeric_id(1)    // Wymagane dla komponentów interaktywnych
+    .text("Click me")
+    .on("click"));
+
+// W app_handle_action - szybki routing przez switch
+void app_handle_action(app_context_t* ctx, app_state_t state,
+                      uint32_t numeric_id, uint8_t action, const char* data) {
+    switch (numeric_id) {
+        case 1: handle_button_click(ctx, data); break;
+        case 2: handle_input_change(ctx, data); break;
+        // ...
+    }
+}
+```
 
 ### Helper functions (C++)
 
@@ -109,7 +133,10 @@ main.cpp → app_loader.load(path) → dlopen/dlsym
 
 ```
 cpp_backend/
-├── apps/default.so           # Skompilowane aplikacje
+├── apps/                     # Skompilowane aplikacje .so
+│   ├── default.so            # Domyślna aplikacja
+│   ├── chat.so               # Aplikacja czatu
+│   └── mars_base.so          # Gra Mars Base
 ├── lib/libstreaming.so       # Współdzielona biblioteka
 ├── src/
 │   ├── main.cpp              # Serwer (używa app_loader)
@@ -118,9 +145,24 @@ cpp_backend/
 │   │   ├── app_helpers.hpp   # C++ helpers
 │   │   ├── app_loader.hpp/cpp # Loader (dlopen/dlsym)
 │   │   └── cli.hpp/cpp       # CLI parsing
-│   ├── apps/                 # Kod źródłowy aplikacji
-│   │   └── default_app.cpp   # Domyślna aplikacja
+│   ├── apps/                 # Modularny build system aplikacji
+│   │   ├── Makefile          # Agregujący (deleguje do podkatalogów)
+│   │   ├── default/          # Domyślna aplikacja
+│   │   │   ├── Makefile
+│   │   │   └── default_app.cpp
+│   │   ├── chat/             # Aplikacja czatu
+│   │   │   ├── Makefile
+│   │   │   └── chat_app.cpp
+│   │   └── mars_base/        # Gra Mars Base
+│   │       ├── Makefile
+│   │       └── mars_base_app.cpp
 │   ├── ws/                   # WebSocket
+│   │   ├── basic_connection.hpp  # Template: unifikacja TLS/non-TLS
+│   │   ├── connection.hpp    # Typedef: basic_connection<TcpSocket, server>
+│   │   ├── ssl_connection.hpp # Typedef: basic_connection<SslSocket, ssl_server>
+│   │   ├── server.hpp/cpp    # Non-TLS server
+│   │   ├── ssl_server.hpp/cpp # TLS server
+│   │   └── frame.hpp/cpp     # WS framing
 │   ├── binary/               # Binary protocol
 │   └── ui/                   # UI elements
 ```
@@ -140,9 +182,23 @@ cpp_backend/
 
 ## 7. Build
 
+### Modularny Build System
+Każda aplikacja ma własny Makefile w podkatalogu `src/apps/<name>/`:
+- `src/apps/Makefile` - agregujący, deleguje do podkatalogów
+- `src/apps/default/Makefile` - buduje `apps/default.so`
+- `src/apps/chat/Makefile` - buduje `apps/chat.so`
+- `src/apps/mars_base/Makefile` - buduje `apps/mars_base.so`
+
+### Kompilacja
 ```bash
-make            # Build server + libstreaming.so + apps/default.so
-make clean      # Clean
+make            # Build server + libstreaming.so + wszystkie aplikacje
+make clean      # Clean wszystkich artefaktów
+```
+
+### Kompilacja pojedynczej aplikacji
+```bash
+make -C src/apps/default    # Build tylko default.so
+make -C src/apps/chat       # Build tylko chat.so
 ```
 
 ---

@@ -1,7 +1,7 @@
 # Binary Protocol Specification v1.0
 
-## Wersja: 1.1 (Skondensowana)
-## Data: 2026-03-10
+## Wersja: 1.2 (API v1.5 - numeric_id)
+## Data: 2026-04-02
 
 ---
 
@@ -164,9 +164,11 @@ Migracja z formatu JSON na binarny protokół dla:
 ### USER_ACTION (0x07) - Binary
 | Pole         | Typ   |
 |--------------|-------|
-| component_id | string|
+| numeric_id   | uint32|
 | action       | uint8 |
 | data         | map   |
+
+**API v1.5:** `numeric_id` (uint32) zastępuje `component_id` (string) dla szybszego routingu akcji przez `switch(numeric_id)` zamiast `strcmp()`.
 
 **Typy akcji (ActionCode):** click (0x01), input (0x02), change (0x03), focus (0x04), blur (0x05), submit (0x06), keydown (0x07), keyup (0x08)
 

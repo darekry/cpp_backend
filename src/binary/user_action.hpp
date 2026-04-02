@@ -145,7 +145,7 @@ inline std::string get_map_string(const ValueMap& map, const std::string& key, c
 // Parse binary data from C API (const char* data) into ValueMap
 // Format: [uint16 total_size] [uint16 count] [pairs...]
 // The total_size prefix allows us to know the exact buffer size
-inline ValueMap parse_action_data_binary(const char* data, size_t max_size = 4096) {
+inline ValueMap parse_action_data_binary(const char* data) {
     ValueMap result;
     if (!data) return result;  // Only check for null pointer, not the first byte (could be 0x00 in Big Endian)
     

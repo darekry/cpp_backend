@@ -42,7 +42,6 @@ constexpr const char* STYLE_BUILD_PANEL = "padding: 15px; background: #1a1a2e; b
 constexpr const char* STYLE_BUILD_BTN = "display: block; width: 100%; padding: 10px; margin: 5px 0; background: #0f3460; color: white; border: none; border-radius: 4px; cursor: pointer; text-align: left; font-size: 14px;";
 constexpr const char* STYLE_BUILD_BTN_DISABLED = "display: block; width: 100%; padding: 10px; margin: 5px 0; background: #2a2a3a; color: #666; border: none; border-radius: 4px; text-align: left; font-size: 14px; cursor: not-allowed;";
 constexpr const char* STYLE_GRID = "display: grid; grid-template-columns: repeat(10, 40px); gap: 4px; padding: 15px; background: #1a1a2e; border-radius: 8px; justify-content: center; margin-bottom: 20px;";
-constexpr const char* STYLE_GRID_CELL = "width: 40px; height: 40px; background: #16213e; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 18px; cursor: pointer; transition: background 0.2s;";
 constexpr const char* STYLE_EVENT_LOG = "height: 120px; overflow-y: auto; padding: 10px; background: #1a1a2e; border-radius: 8px; margin-bottom: 20px;";
 constexpr const char* STYLE_EVENT_ENTRY = "padding: 4px 8px; margin: 2px 0; background: #16213e; border-radius: 3px; font-size: 12px; color: #a0a0a0;";
 constexpr const char* STYLE_PLAYER_LIST = "padding: 15px; background: #1a1a2e; border-radius: 8px;";
@@ -222,15 +221,6 @@ constexpr double LEVEL_MULTIPLIERS[] = {
     2.0,   // Level 3
     3.0,   // Level 4
     5.0    // Level 5
-};
-
-// Upgrade costs
-constexpr uint32_t UPGRADE_COSTS[] = {
-    0,     // Level 1 (no upgrade)
-    200,   // Level 2
-    500,   // Level 3
-    1000,  // Level 4
-    2500   // Level 5
 };
 
 // =============================================================================
@@ -446,14 +436,6 @@ static void start_tick_thread() {
     std::cout << "[mars_base] Tick thread started" << std::endl;
 }
 
-static void stop_tick_thread() {
-    g_tick_running = false;
-    if (g_tick_thread.joinable()) {
-        g_tick_thread.join();
-    }
-    std::cout << "[mars_base] Tick thread stopped" << std::endl;
-}
-
 // =============================================================================
 // UI Components
 // =============================================================================
@@ -587,8 +569,8 @@ static void init_base_grid(app_context_t* ctx) {
     
     std::shared_lock lock(g_base_mutex);
     
-    for (int y = 0; y < GRID_HEIGHT; y++) {
-        for (int x = 0; x < GRID_WIDTH; x++) {
+    for (size_t y = 0; y < GRID_HEIGHT; y++) {
+        for (size_t x = 0; x < GRID_WIDTH; x++) {
             std::string cell_id = "cell-" + std::to_string(y) + "-" + std::to_string(x);
             StructureType type = g_base.grid[y][x];
             
@@ -760,6 +742,7 @@ static void broadcast_structure_built(StructureType type, uint32_t grid_x, uint3
 // =============================================================================
 
 static bool try_build_structure(app_context_t* ctx, mars_state* s, StructureType type) {
+    (void)ctx;  // Unused parameter - reserved for future use
     if (type >= STRUCTURE_COUNT) return false;
     
     // Check if we have space on grid
@@ -893,13 +876,17 @@ void app_handle_action(app_context_t* ctx, app_state_t state,
                        const char* data) {
     auto* s = static_cast<mars_state*>(state);
     
+    (void)ctx;   // Unused parameter - context available via s->session_id
+    (void)data;  // Unused parameter - click actions don't have data payload
+    
     if (!s) return;
     
     // Handle click events
     if (action == APP_ACTION_CLICK) {
         // Build button clicks: numeric_id = 20 + structure_type
-        if (numeric_id >= CID_BUILD_BTN_BASE && numeric_id < CID_BUILD_BTN_BASE + STRUCTURE_COUNT) {
-            int structure_type = numeric_id - CID_BUILD_BTN_BASE;
+        if (numeric_id >= static_cast<uint32_t>(CID_BUILD_BTN_BASE) &&
+            numeric_id < static_cast<uint32_t>(CID_BUILD_BTN_BASE) + static_cast<uint32_t>(STRUCTURE_COUNT)) {
+            int structure_type = numeric_id - static_cast<uint32_t>(CID_BUILD_BTN_BASE);
             try_build_structure(ctx, s, static_cast<StructureType>(structure_type));
         }
     }

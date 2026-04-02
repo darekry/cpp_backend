@@ -8,6 +8,17 @@
 #include <string>
 #include <functional>
 #include <shared_mutex>
+
+namespace streaming {
+namespace ws {
+
+// Forward declaration for friend declaration
+template<typename, typename> class basic_connection;
+class ssl_server;
+
+} // namespace ws
+} // namespace streaming
+
 #include "ssl_connection.hpp"
 
 namespace streaming {
@@ -60,7 +71,8 @@ private:
     std::function<void(connection_ptr)> connect_handler_;
     std::function<void(connection_ptr)> disconnect_handler_;
     
-    friend class ssl_connection;
+    // Friend declaration for basic_connection template specialization
+    friend class basic_connection<asio::ssl::stream<asio::ip::tcp::socket>, ssl_server>;
 };
 
 } // namespace ws

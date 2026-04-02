@@ -1,5 +1,10 @@
 # Data Binding: Praktyczny Przewodnik
 
+## Wersja: 1.1 (API v1.5 - numeric_id)
+## Data: 2026-04-02
+
+---
+
 ## Szybkie Aktualizacje przez `data-id`
 
 Atrybut `data-id` wiąże element z numerycznym ID dla szybkich aktualizacji przez `DATA_UPDATE`:
@@ -7,8 +12,9 @@ Atrybut `data-id` wiąże element z numerycznym ID dla szybkich aktualizacji prz
 ```cpp
 // Tworzenie elementu z data-id
 app::send_element(ctx, ui::elements::button("counter-btn")
+    .numeric_id(1)          // API v1.5: numeric_id dla routingu akcji
     .text("Count: 0")
-    .attr("data-id", "0")   // Rejestracja bindingu
+    .attr("data-id", "0")   // Rejestracja bindingu dla DATA_UPDATE
     .on("click"));
 
 // Szybka aktualizacja wartości
@@ -36,22 +42,26 @@ Metoda `.on(event_type)` rejestruje zdarzenie:
 .on("keydown")
 ```
 
-## Obsługa Akcji w `app_handle_action`
+## Obsługa Akcji w `app_handle_action` (API v1.5)
 
 Parametr `action` jest typu `uint8_t` (enum `app_action_t`):
 
 ```cpp
 void app_handle_action(app_context_t* ctx, app_state_t state,
-                      const char* component_id, uint8_t action,
+                      uint32_t numeric_id, uint8_t action,
                       const char* data) {
-    // Kliknięcie
-    if (action == APP_ACTION_CLICK) { /* ... */ }
-    
-    // Zmiana inputu - data zawiera {value: "..."}
-    if (action == APP_ACTION_INPUT) { /* ... */ }
-    
-    // Klawisz - data zawiera {key: "Enter", code: "Enter", ...}
-    if (action == APP_ACTION_KEYDOWN) { /* ... */ }
+    // Szybki routing przez switch
+    switch (numeric_id) {
+        case 1:  // Button click
+            if (action == APP_ACTION_CLICK) { /* ... */ }
+            break;
+        case 2:  // Input change
+            if (action == APP_ACTION_INPUT) { /* ... */ }
+            break;
+        case 3:  // Keyboard
+            if (action == APP_ACTION_KEYDOWN) { /* ... */ }
+            break;
+    }
 }
 ```
 

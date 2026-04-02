@@ -37,6 +37,10 @@ System składa się z trzech głównych warstw:
 - Handshake WebSocket (upgrade z HTTP)
 - Framing/deframing wiadomości (binarne i tekstowe)
 - Zarządzanie połączeniami klientów
+- **Template `basic_connection<SocketType, ServerType>`** - unifikacja TLS/non-TLS (od 2026-04-02)
+  - `connection.hpp` - typedef: `basic_connection<TcpSocket, server>`
+  - `ssl_connection.hpp` - typedef: `basic_connection<SslSocket, ssl_server>`
+  - Redukcja ~2200 linii duplikowanego kodu
 
 ### 2. Binary Protocol (`src/binary/`)
 - `BinaryReader` / `BinaryWriter` - serializacja binarna

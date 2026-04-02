@@ -51,6 +51,7 @@ void server::do_accept() {
 }
 
 void server::handle_accept(std::error_code ec, asio::ip::tcp::socket socket) {
+    (void)ec;  // Unused - errors are handled in do_accept lambda
     auto conn = std::make_shared<connection>(std::move(socket), *this);
     
     conn->set_message_handler([this](connection_ptr c, const std::string& msg) {

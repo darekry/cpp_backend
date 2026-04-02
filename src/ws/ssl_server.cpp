@@ -56,6 +56,7 @@ void ssl_server::do_accept() {
 }
 
 void ssl_server::handle_accept(std::error_code ec, asio::ssl::stream<asio::ip::tcp::socket> socket) {
+    (void)ec;  // Unused - errors are handled in do_accept lambda
     auto conn = std::make_shared<ssl_connection>(std::move(socket), *this);
     
     conn->set_message_handler([this](connection_ptr c, const std::string& msg) {
