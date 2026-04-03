@@ -94,6 +94,10 @@ public:
     // When set, USER_ACTION includes this ID for O(1) routing in app_handle_action()
     element& numeric_id(uint32_t id);
     
+    // Set data-id attribute for binary data binding
+    // Binds element to a specific data_id for DATA_UPDATE messages
+    element& data_id(uint16_t id);
+    
     // Build and send LOAD_COMPONENT message through connection
     void send(std::shared_ptr<ws::connection> conn) const;
     

@@ -17,6 +17,7 @@
 #include <shared_mutex>
 #include <algorithm>
 #include <cmath>
+#include <random>
 
 using namespace streaming;
 
@@ -126,7 +127,7 @@ struct mars_state {
 
 struct SessionInfo {
     mars_state* state;
-    std::shared_ptr<ws::connection> connection;
+    app_context_t* ctx;
 };
 
 struct EventLogEntry {
@@ -248,6 +249,12 @@ static uint64_t current_timestamp() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()
     ).count();
+}
+
+static std::mt19937& get_rng() {
+    static std::random_device rd;
+    static std::mt19937 gen(rd());
+    return gen;
 }
 
 static std::string format_time(uint64_t timestamp) {
@@ -395,22 +402,27 @@ static void process_tick() {
     }
     
     // 6. Random event trigger (5% chance per tick)
-    if (g_base.active_events.empty() && (rand() % 100) < 5) {
-        EventType event_type = static_cast<EventType>(rand() % 4);
-        uint32_t duration_ms = 20000 + (rand() % 30000);  // 20-50 seconds
-        
-        ActiveEvent event;
-        event.type = event_type;
-        event.start_time = now;
-        event.end_time = now + duration_ms;
-        g_base.active_events.push_back(event);
-        
-        // Add event log entry
-        const char* event_names[] = {"Meteor Storm", "Solar Flare", "Dust Storm", "Supply Drop"};
-        std::string message = "Event started: " + std::string(event_names[event_type]);
-        g_event_log.push_back({now, message});
-        if (g_event_log.size() > MAX_EVENT_LOG_SIZE) {
-            g_event_log.erase(g_event_log.begin());
+    if (g_base.active_events.empty()) {
+        std::uniform_int_distribution<> event_chance(0, 99);
+        if (event_chance(get_rng()) < 5) {
+            std::uniform_int_distribution<> event_type_dist(0, 3);
+            std::uniform_int_distribution<> event_duration(20000, 49999);
+            EventType event_type = static_cast<EventType>(event_type_dist(get_rng()));
+            uint32_t duration_ms = event_duration(get_rng());
+
+            ActiveEvent event;
+            event.type = event_type;
+            event.start_time = now;
+            event.end_time = now + duration_ms;
+            g_base.active_events.push_back(event);
+
+            // Add event log entry
+            const char* event_names[] = {"Meteor Storm", "Solar Flare", "Dust Storm", "Supply Drop"};
+            std::string message = "Event started: " + std::string(event_names[event_type]);
+            g_event_log.push_back({now, message});
+            if (g_event_log.size() > MAX_EVENT_LOG_SIZE) {
+                g_event_log.erase(g_event_log.begin());
+            }
         }
     }
     
@@ -674,33 +686,22 @@ static void broadcast_tick_update() {
     double food_rate = g_base.structures[STRUCTURE_GREENHOUSE].total_production;
     
     for (const auto& [session_id, info] : g_sessions) {
-        if (!info.connection) continue;
+        if (!info.ctx) continue;
         
         // Send DATA_UPDATE for resource values
-        auto msg1 = binary::build_data_update_float64(1, g_base.resources.energy);
-        info.connection->send_binary(msg1);
-        auto msg2 = binary::build_data_update_float64(3, g_base.resources.water);
-        info.connection->send_binary(msg2);
-        auto msg3 = binary::build_data_update_float64(5, g_base.resources.oxygen);
-        info.connection->send_binary(msg3);
-        auto msg4 = binary::build_data_update_float64(7, g_base.resources.minerals);
-        info.connection->send_binary(msg4);
-        auto msg5 = binary::build_data_update_float64(9, g_base.resources.food);
-        info.connection->send_binary(msg5);
-        auto msg6 = binary::build_data_update_float64(11, (double)g_base.population);
-        info.connection->send_binary(msg6);
+        app::send_data_update_float64(info.ctx, 1, g_base.resources.energy);
+        app::send_data_update_float64(info.ctx, 3, g_base.resources.water);
+        app::send_data_update_float64(info.ctx, 5, g_base.resources.oxygen);
+        app::send_data_update_float64(info.ctx, 7, g_base.resources.minerals);
+        app::send_data_update_float64(info.ctx, 9, g_base.resources.food);
+        app::send_data_update_float64(info.ctx, 11, (double)g_base.population);
         
         // Send DATA_UPDATE for rates
-        auto msg7 = binary::build_data_update_float64(2, energy_rate);
-        info.connection->send_binary(msg7);
-        auto msg8 = binary::build_data_update_float64(4, water_rate);
-        info.connection->send_binary(msg8);
-        auto msg9 = binary::build_data_update_float64(6, oxygen_rate);
-        info.connection->send_binary(msg9);
-        auto msg10 = binary::build_data_update_float64(8, minerals_rate);
-        info.connection->send_binary(msg10);
-        auto msg11 = binary::build_data_update_float64(10, food_rate);
-        info.connection->send_binary(msg11);
+        app::send_data_update_float64(info.ctx, 2, energy_rate);
+        app::send_data_update_float64(info.ctx, 4, water_rate);
+        app::send_data_update_float64(info.ctx, 6, oxygen_rate);
+        app::send_data_update_float64(info.ctx, 8, minerals_rate);
+        app::send_data_update_float64(info.ctx, 10, food_rate);
     }
 }
 
@@ -710,30 +711,27 @@ static void broadcast_structure_built(StructureType type, uint32_t grid_x, uint3
     std::shared_lock base_lock(g_base_mutex);
     
     for (const auto& [session_id, info] : g_sessions) {
-        if (!info.connection) continue;
+        if (!info.ctx) continue;
         
         // Update minerals display
-        auto msg = binary::build_data_update_float64(7, g_base.resources.minerals);
-        info.connection->send_binary(msg);
+        app::send_data_update_float64(info.ctx, 7, g_base.resources.minerals);
         
-        // Update grid cell - send LOAD_COMPONENT with updated text
+        // Update grid cell
         std::string cell_id = "cell-" + std::to_string(grid_y) + "-" + std::to_string(grid_x);
-        std::string bg_color = "#0f3460";  // Built structure color
-        ui::elements::div(cell_id)
+        std::string bg_color = "#0f3460";
+        app::send_element(info.ctx, ui::elements::div(cell_id)
             .parent("base-grid")
             .text(STRUCTURE_ICONS[type])
             .style("width: 40px; height: 40px; background: " + bg_color + 
-                   "; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 18px;")
-            .send(info.connection);
+                   "; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 18px;"));
         
         // Add event log entry
         std::string message = player_nick + " built " + STRUCTURE_NAMES[type];
         std::string entry_id = "event-" + std::to_string(current_timestamp());
-        ui::elements::div(entry_id)
+        app::send_element(info.ctx, ui::elements::div(entry_id)
             .parent("event-log")
             .text("[" + format_time(current_timestamp()) + "] " + message)
-            .style(STYLE_EVENT_ENTRY)
-            .send(info.connection);
+            .style(STYLE_EVENT_ENTRY));
     }
 }
 
@@ -834,14 +832,13 @@ void app_init_ui(app_context_t* ctx, app_state_t state) {
     
     // Save session info
     s->session_id = ctx->session_id;
-    s->nick = "Player" + std::to_string(rand() % 10000);
+    s->nick = "Player" + std::to_string(std::uniform_int_distribution<>(0, 9999)(get_rng()));
     s->initialized = true;
     
-    // Register session - extract connection from ctx (don't store ctx pointer!)
-    auto connection = app::get_connection(ctx);
+    // Register session - store opaque ctx pointer for TLS-transparent sends
     {
         std::unique_lock sessions_lock(g_sessions_mutex);
-        g_sessions[s->session_id] = SessionInfo{s, connection};
+        g_sessions[s->session_id] = SessionInfo{s, ctx};
     }
     
     // Register contribution

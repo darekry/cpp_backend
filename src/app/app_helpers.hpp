@@ -61,6 +61,13 @@ inline void update_text(app_context_t* ctx, uint32_t numeric_id, const char* tex
     send_binary(ctx, msg);
 }
 
+// Helper to update value by numeric_id - works with both TLS and non-TLS
+// For input elements, use this instead of update_text() to update the visible value
+inline void update_value(app_context_t* ctx, uint32_t numeric_id, const char* value) {
+    auto msg = binary::build_update_component_value_string(numeric_id, value);
+    send_binary(ctx, msg);
+}
+
 // Helper to send DATA_UPDATE for int32 value - works with both TLS and non-TLS
 inline void send_data_update_int32(app_context_t* ctx, uint16_t data_id, int32_t value) {
     auto msg = binary::build_data_update_int32(data_id, value);

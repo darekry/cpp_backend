@@ -96,6 +96,12 @@ element& element::numeric_id(uint32_t id) {
     return *this;
 }
 
+element& element::data_id(uint16_t id) {
+    comp_.numeric_attributes["data-id"] =
+        components::numeric_attr::from_uint32(id);
+    return *this;
+}
+
 // Helper method to build component with v1.2 attributes
 components::component element::build_send_component() const {
     components::component send_comp = comp_;
@@ -116,7 +122,11 @@ components::component element::build_send_component() const {
         send_comp.attributes["step"] = oss.str();
     }
     if (has_checked_) {
-        send_comp.attributes["checked"] = checked_value_ ? "true" : "false";
+        if (checked_value_) {
+            send_comp.attributes["checked"] = "";
+        } else {
+            send_comp.attributes.erase("checked");
+        }
     }
     
     // v1.3: Native numeric value - no string conversion

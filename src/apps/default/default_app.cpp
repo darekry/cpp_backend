@@ -40,6 +40,16 @@ enum ComponentId : uint32_t {
 };
 
 // =============================================================================
+// Data binding IDs for binary DATA_UPDATE (v1.5)
+// =============================================================================
+
+enum DataId : uint16_t {
+    DATA_ID_COUNTER = 0,
+};
+
+// =============================================================================
+// Application State
+// =============================================================================
 // Application State
 // =============================================================================
 
@@ -95,7 +105,7 @@ static void init_counter_view(app_context_t* ctx, default_state* s) {
         .parent("view-container")
         .numeric_id(CID_COUNTER_BTN)  // v1.5: Fast routing ID
         .text("Count: " + std::to_string(s->counter))
-        .attr("data-id", "0")  // Binary data binding ID
+        .data_id(DATA_ID_COUNTER)  // Binary data binding ID
         .style("padding: 12px 24px; font-size: 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; margin: 10px;")
         .on("click"));
     
@@ -116,8 +126,8 @@ static void handle_counter_action(app_context_t* ctx, default_state* s,
     switch (numeric_id) {
         case CID_COUNTER_BTN:
             s->counter++;
-            // Send binary DATA_UPDATE with counter value (data_id = 0)
-            app::send_data_update_int32(ctx, 0, s->counter);
+            // Send binary DATA_UPDATE with counter value
+            app::send_data_update_int32(ctx, DATA_ID_COUNTER, s->counter);
             
             // Execute script when counter reaches 10
             if (s->counter == 10) {

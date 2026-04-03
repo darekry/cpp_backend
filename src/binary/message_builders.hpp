@@ -241,6 +241,23 @@ inline std::vector<uint8_t> build_update_component_value_double(uint32_t numeric
     return build_message(MsgType::UPDATE_COMPONENT, payload.get_buffer());
 }
 
+// Build binary UPDATE_COMPONENT message for value (string) (v1.5)
+// Uses UpdateField::VALUE (0x07) - for input elements
+inline std::vector<uint8_t> build_update_component_value_string(uint32_t numeric_id, const std::string& value) {
+    BinaryWriter payload;
+    
+    // Component numeric_id (v1.5)
+    payload.write_uint32(numeric_id);
+    
+    // Updates map (1 entry)
+    payload.write_uint16(1);
+    payload.write_uint8(static_cast<uint8_t>(UpdateField::VALUE));     // VALUE field code
+    payload.write_uint8(static_cast<uint8_t>(ValueType::STRING));      // STRING type
+    payload.write_string(value);
+    
+    return build_message(MsgType::UPDATE_COMPONENT, payload.get_buffer());
+}
+
 } // namespace binary
 } // namespace streaming
 

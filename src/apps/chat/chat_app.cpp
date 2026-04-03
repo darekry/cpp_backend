@@ -642,22 +642,10 @@ static void handle_send_message(app_context_t* ctx, chat_state* s, const std::st
         content = content.substr(0, MAX_INPUT_LENGTH);
     }
     
-    // Add message to history and broadcast (uses its own lock)
     Message msg{s->nick, content, current_timestamp(), false};
     
-    {
-        std::unique_lock lock(g_rooms_mutex);  // write lock
-        auto& room = g_rooms[s->current_room];
-        room.history.push_back(msg);
-        
-        // Limit history
-        if (room.history.size() > MAX_HISTORY_SIZE) {
-            room.history.erase(room.history.begin());
-        }
-    }
-    
-    // Broadcast to others (uses its own read lock)
-    broadcast_to_room(s->current_room, msg, s->session_id);
+    // Add to history and broadcast to others (reuses add_message logic)
+    add_message(s->current_room, s->nick, content, s->session_id);
     
     // Add own message to UI
     send_message_to_ctx(ctx, msg, "messages-list", true);
@@ -666,7 +654,7 @@ static void handle_send_message(app_context_t* ctx, chat_state* s, const std::st
     s->pending_input = "";
     
     // Clear input field via update
-    app::update_text(ctx, CID_MESSAGE_INPUT, "");
+    app::update_value(ctx, CID_MESSAGE_INPUT, "");
     
     std::cout << "[chat_app] Message sent in room " << s->current_room << ": " << content << std::endl;
 }
