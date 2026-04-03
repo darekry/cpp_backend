@@ -464,7 +464,10 @@
             if (dataId !== undefined && dataId !== null) {
                 const numericId = parseInt(dataId, 10);
                 if (!isNaN(numericId)) {
-                    this.dataBindings[numericId] = elementId;
+                    if (!this.dataBindings[numericId]) {
+                        this.dataBindings[numericId] = [];
+                    }
+                    this.dataBindings[numericId].push(elementId);
                     console.log(`[ComponentRenderer] Registered data binding: data_id=${numericId} -> element="${elementId}"`);
                 }
             }
@@ -760,12 +763,14 @@
             this.data.set(dataId, value);
             console.log(`[BinaryProtocol] Data update: data_id=${dataId} =`, value);
             
-            const elementId = this.renderer.dataBindings[dataId];
-            if (elementId) {
-                const element = document.getElementById(elementId);
-                if (element) {
-                    this.updateElementValue(element, value);
-                    console.log(`[BinaryProtocol] Updated element "${elementId}" with value`, value);
+            const elementIds = this.renderer.dataBindings[dataId];
+            if (elementIds && Array.isArray(elementIds)) {
+                for (const elementId of elementIds) {
+                    const element = document.getElementById(elementId);
+                    if (element) {
+                        this.updateElementValue(element, value);
+                        console.log(`[BinaryProtocol] Updated element "${elementId}" with value`, value);
+                    }
                 }
             }
             

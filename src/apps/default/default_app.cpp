@@ -45,6 +45,7 @@ enum ComponentId : uint32_t {
 
 enum DataId : uint16_t {
     DATA_ID_COUNTER = 0,
+    DATA_ID_VOLUME = 1,
 };
 
 // =============================================================================
@@ -304,6 +305,7 @@ static void init_new_ui_view(app_context_t* ctx, default_state* s) {
     app::send_element(ctx, ui::element("volume-slider", "input")
         .parent("range-row")
         .numeric_id(CID_VOLUME_SLIDER)  // v1.5: Fast routing ID
+        .data_id(DATA_ID_VOLUME)  // Binary data binding
         .attr("type", "range")
         .min(0.0)
         .max(100.0)
@@ -314,7 +316,7 @@ static void init_new_ui_view(app_context_t* ctx, default_state* s) {
     
     app::send_element(ctx, ui::element("volume-value", "span")
         .parent("range-row")
-        .numeric_id(CID_VOLUME_VALUE)  // v1.5: for update_text()
+        .data_id(DATA_ID_VOLUME)  // Binary data binding
         .text((std::to_string(s->volume_value) + "%").c_str())
         .style("font-size: 14px; color: #666; min-width: 50px;"));
     
@@ -330,14 +332,14 @@ static void init_new_ui_view(app_context_t* ctx, default_state* s) {
     
     app::send_element(ctx, ui::element("demo-progress", "progress")
         .parent("progress-row")
-        .numeric_id(CID_DEMO_PROGRESS)  // v1.5: for build_update_component_value_double()
+        .data_id(DATA_ID_VOLUME)  // Binary data binding
         .attr("max", "100")
         .value(static_cast<double>(s->volume_value))
         .style("width: 200px; height: 20px;"));
     
     app::send_element(ctx, ui::element("progress-value", "span")
         .parent("progress-row")
-        .numeric_id(CID_PROGRESS_VALUE)  // v1.5: for update_text()
+        .data_id(DATA_ID_VOLUME)  // Binary data binding
         .text((std::to_string(s->volume_value) + "%").c_str())
         .style("font-size: 14px; color: #666; min-width: 50px;"));
     
@@ -388,8 +390,8 @@ static void handle_new_ui_action(app_context_t* ctx, default_state* s,
             
         case CID_VOLUME_SLIDER:
             if (action == APP_ACTION_INPUT) {
-                // Read "valueAsNumber" as double from binary map (frontend sends float64)
-                double value_double = get_map_float64(data_map, "valueAsNumber", 50.0);
+                // Read "value" as double from binary map (frontend sends float64)
+                double value_double = get_map_float64(data_map, "value", 50.0);
                 
                 // Clamp value
                 int value = static_cast<int>(value_double);
@@ -397,15 +399,8 @@ static void handle_new_ui_action(app_context_t* ctx, default_state* s,
                 if (value > 100) value = 100;
                 s->volume_value = value;
                 
-                // Update displays (v1.5: use numeric_id)
-                app::update_text(ctx, CID_VOLUME_VALUE,
-                                (std::to_string(value) + "%").c_str());
-                app::update_text(ctx, CID_PROGRESS_VALUE,
-                                (std::to_string(value) + "%").c_str());
-                
-                // Update progress bar value (v1.5: use numeric_id)
-                auto msg = binary::build_update_component_value_double(CID_DEMO_PROGRESS, static_cast<double>(value));
-                app::send_binary(ctx, msg);
+                // Single DATA_UPDATE updates all bound elements (slider, volume-value, progress, progress-value)
+                app::send_data_update_float64(ctx, DATA_ID_VOLUME, static_cast<double>(value));
                 
                 std::cout << "[default_app] Volume: " << value << std::endl;
             }

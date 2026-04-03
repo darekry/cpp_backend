@@ -17,3 +17,4 @@ Thumbs.db
 binary-client.min.js
 binary_client_js.hpp
 certs/
+compile_commands.json
